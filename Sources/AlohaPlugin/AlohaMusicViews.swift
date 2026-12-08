@@ -254,6 +254,7 @@ private func albumArt(size: CGFloat) -> some View {
         .shadow(color: .black.opacity(0.25), radius: 22, y: 12)
 }
 
+@MainActor
 private func trackInfo(_ playback: AlohaPlaybackController, light: Bool) -> some View {
     VStack(spacing: 6) {
         Text(playback.currentTrack?.title ?? "Not Playing").font(.title2.bold()).lineLimit(1)
@@ -262,6 +263,7 @@ private func trackInfo(_ playback: AlohaPlaybackController, light: Bool) -> some
     }.multilineTextAlignment(.center)
 }
 
+@MainActor
 private func progress(_ playback: AlohaPlaybackController, light: Bool) -> some View {
     VStack {
         Slider(value: Binding(get: {
@@ -275,6 +277,7 @@ private func progress(_ playback: AlohaPlaybackController, light: Bool) -> some 
     }
 }
 
+@MainActor
 private func transport(_ playback: AlohaPlaybackController, light: Bool) -> some View {
     HStack(spacing: 42) {
         Button { playback.skipPrevious() } label: { Image(systemName: "backward.end.fill").font(.title2) }
