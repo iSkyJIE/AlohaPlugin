@@ -4,6 +4,9 @@ struct AlohaMusicHomeView: View {
     @EnvironmentObject private var playback: AlohaPlaybackController
     @State private var title = ""
     @State private var showPlayer = false
+    @State private var catalogSearch = MusicSearchModel()
+    @State private var catalogQuery = ""
+    @State private var catalogKind: MusicSearchKind = .songs
 
     var body: some View {
         NavigationStack {
@@ -19,8 +22,59 @@ struct AlohaMusicHomeView: View {
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         Text("在线音乐").font(.title2.bold())
-                        Text("当前接入的是播放引擎测试入口；曲库搜索与上游解析器仍在移植。")
+                        Text("已接入上游四大曲库搜索；在线解析与原版播放器正在继续移植。")
                             .font(.subheadline).foregroundStyle(.secondary)
+                        TextField("搜索歌曲、歌手、专辑或歌单", text: $catalogQuery)
+                            .textFieldStyle(.roundedBorder)
+                            .submitLabel(.search)
+                            .onChange(of: catalogQuery) { _, value in
+                                catalogSearch.search(value, kind: catalogKind)
+                            }
+                        Picker("搜索类型", selection: $catalogKind) {
+                            Text("歌曲").tag(MusicSearchKind.songs)
+                            Text("专辑").tag(MusicSearchKind.albums)
+                            Text("歌单").tag(MusicSearchKind.playlists)
+                            Text("综合").tag(MusicSearchKind.top)
+                        }
+                        .pickerStyle(.segmented)
+                        .onChange(of: catalogKind) { _, kind in
+                            catalogSearch.search(catalogQuery, kind: kind, immediately: true)
+                        }
+                        if catalogSearch.busy { ProgressView("正在搜索曲库…") }
+                        if !catalogSearch.failures.isEmpty {
+                            Text("部分音乐源暂时无法响应：\\(catalogSearch.failures.keys.map(\\.name).joined(separator: "、"))")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        if !catalogSearch.results.isEmpty {
+                            ForEach(catalogSearch.results) { track in
+                                HStack(spacing: 10) {
+                                    Image(systemName: "music.note").frame(width: 34, height: 34)
+                                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(track.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                                        Text(track.artistLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                    Spacer(minLength: 4)
+                                    Text(track.platform.name).font(.caption2).foregroundStyle(.tertiary)
+                                }
+                            }
+                        }
+                        if !catalogSearch.collections.isEmpty {
+                            ForEach(catalogSearch.collections) { collection in
+                                HStack {
+                                    Image(systemName: collection.kind == .album ? "square.stack" : "music.note.list")
+                                    VStack(alignment: .leading) {
+                                        Text(collection.title).font(.subheadline)
+                                        Text(collection.subtitle ?? collection.platform.name).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Text(collection.trackCount.map(String.init) ?? "")
+                                        .font(.caption).foregroundStyle(.tertiary)
+                                }
+                            }
+                        }
+                        Text("手动音频地址测试")
+                            .font(.subheadline.bold())
                         TextField("歌曲名称", text: $title).textFieldStyle(.roundedBorder)
                         TextField("音频 URL（https://…）", text: $playback.streamURLText)
                             .textFieldStyle(.roundedBorder).textInputAutocapitalization(.never).keyboardType(.URL)
