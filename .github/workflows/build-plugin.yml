@@ -44,32 +44,46 @@ jobs:
         working-directory: Gnoix
         run: pod install --repo-update
 
-      - name: Build Gnoix host workspace to produce the exact PluginKit and pod frameworks
+      - name: Inspect CocoaPods build targets
+        working-directory: Gnoix
+        run: xcodebuild -list -project Pods/Pods.xcodeproj
+
+      - name: Build only the PluginKit CocoaPods target
         working-directory: Gnoix
         run: |
           xcodebuild \
-            -workspace Gnoix.xcworkspace \
-            -scheme Gnoix \
+            -project Pods/Pods.xcodeproj \
+            -target Pods-GnoixPluginKit \
             -configuration Release \
             -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/gnoix-derived" \
+            -derivedDataPath "$RUNNER_TEMP/pods-derived" \
             CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            DEVELOPMENT_TEAM="" \
             build
-          PRODUCTS="$RUNNER_TEMP/gnoix-derived/Build/Products/Release-iphoneos"
-          KIT="$(find "$PRODUCTS" -type d -name GnoixPluginKit.framework -print -quit)"
-          KINGFISHER="$(find "$PRODUCTS" -type d -name Kingfisher.framework -print -quit)"
+          PRODUCTS="$RUNNER_TEMP/pods-derived/Build/Products/Release-iphoneos"
           PODS_KIT="$(find "$PRODUCTS" -type d -name Pods_GnoixPluginKit.framework -print -quit)"
-          test -n "$KIT"
-          test -n "$KINGFISHER"
+          KINGFISHER="$(find "$PRODUCTS" -type d -name Kingfisher.framework -print -quit)"
           test -n "$PODS_KIT"
+          test -n "$KINGFISHER"
           mkdir -p "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks"
-          ditto "$KIT" "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/GnoixPluginKit.framework"
-          ditto "$KINGFISHER" "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/Kingfisher.framework"
           ditto "$PODS_KIT" "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/Pods_GnoixPluginKit.framework"
+          ditto "$KINGFISHER" "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/Kingfisher.framework"
+
+      - name: Build the exact Gnoix PluginKit framework
+        working-directory: Gnoix
+        run: |
+          xcodebuild \
+            -project Gnoix.xcodeproj \
+            -target GnoixPluginKit \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/gnoix-derived" \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/gnoix-products" \
+            FRAMEWORK_SEARCH_PATHS="$(inherited) $RUNNER_TEMP/pods-derived/Build/Products/Release-iphoneos" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          KIT="$(find "$RUNNER_TEMP/gnoix-products" -type d -name GnoixPluginKit.framework -print -quit)"
+          test -n "$KIT"
+          ditto "$KIT" "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/GnoixPluginKit.framework"
 
       - name: Generate AlohaPlugin Xcode project
         working-directory: AlohaPlugin
