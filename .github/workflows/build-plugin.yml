@@ -44,7 +44,7 @@ jobs:
             -target GnoixPluginKit \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath "$RUNNER_TEMP/gnoix-derived" \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/gnoix-products" \
             CODE_SIGNING_ALLOWED=NO \
             build
           KIT="$(find "$RUNNER_TEMP/gnoix-products" -type d -name GnoixPluginKit.framework -print -quit)"
