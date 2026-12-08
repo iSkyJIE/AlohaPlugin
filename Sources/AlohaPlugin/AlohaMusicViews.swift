@@ -98,7 +98,7 @@ struct AlohaMusicHomeView: View {
     private var searchResults: some View {
         if !catalogSearch.results.isEmpty {
             VStack(spacing: 10) {
-                ForEach(catalogSearch.results) { track in
+                ForEach(catalogSearch.results, id: \.id) { (track: MusicTrack) in
                     HStack(spacing: 10) {
                         Image(systemName: "music.note").frame(width: 34, height: 34)
                             .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
@@ -114,7 +114,7 @@ struct AlohaMusicHomeView: View {
         }
         if !catalogSearch.collections.isEmpty {
             VStack(spacing: 10) {
-                ForEach(catalogSearch.collections) { collection in
+                ForEach(catalogSearch.collections, id: \.id) { (collection: MusicCollection) in
                     HStack {
                         Image(systemName: collection.kind == .album ? "square.stack" : "music.note.list")
                         VStack(alignment: .leading) {

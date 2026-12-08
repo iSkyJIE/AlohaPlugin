@@ -262,7 +262,8 @@ public struct AlohaMusicLyricsLoader: Sendable {
     }
 
     public func lyrics(for track: MusicTrack) async -> MusicLyrics? {
-        let ordered = sources.sorted { $0.platform == track.platform && $1.platform != track.platform }
+        let preferred = MusicPlatform.allCases.first { track.id.hasPrefix($0.rawValue + ":") }
+        let ordered = sources.sorted { $0.platform == preferred && $1.platform != preferred }
         var unsynced: MusicLyrics?
         for source in ordered {
             guard let songID = track.ids[source.platform] else { continue }
