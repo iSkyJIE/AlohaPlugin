@@ -1,0 +1,36 @@
+name: AlohaPlugin
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    SKIP_INSTALL: YES
+    DEFINES_MODULE: YES
+targets:
+  AlohaPlugin:
+    type: framework
+    platform: iOS
+    sources:
+      - path: Sources/AlohaPlugin
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.iskyjie.aloha.plugin.music
+        PRODUCT_NAME: AlohaPlugin
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: AlohaPlugin
+        INFOPLIST_KEY_GnoixPluginID: aloha.music
+        INFOPLIST_KEY_GnoixPluginName: Aloha Music
+        INFOPLIST_KEY_GnoixPluginAPIVersion: 1
+        INFOPLIST_KEY_GnoixPluginEntryClass: AlohaPluginEntry
+        INFOPLIST_KEY_GnoixPluginAuthor: iSkyJIE
+        INFOPLIST_KEY_GnoixPluginDescription: Music player with four original player skins
+        CODE_SIGNING_ALLOWED: NO
+      configs:
+        Release:
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+    dependencies:
+      - framework: Frameworks/GnoixPluginKit.framework
+        embed: false
