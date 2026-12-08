@@ -1,0 +1,103 @@
+name: Build AlohaPlugin (iOS)
+
+on:
+  push:
+    branches: [ feature/music-plugin-port ]
+  pull_request:
+    branches: [ feature/music-plugin-port ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-plugin:
+    runs-on: macos-15
+    steps:
+      - name: Checkout AlohaPlugin
+        uses: actions/checkout@v4
+        with:
+          path: AlohaPlugin
+
+      - name: Checkout Gnoix PluginKit contract
+        uses: actions/checkout@v4
+        with:
+          repository: iSkyJIE/Gnoix
+          ref: main
+          path: Gnoix
+
+      - name: Install build tools
+        run: |
+          brew install cocoapods xcodegen
+          xcodebuild -version
+          xcodegen --version
+
+      - name: Install Gnoix PluginKit dependencies
+        working-directory: Gnoix
+        run: pod install --repo-update
+
+      - name: Build the exact Gnoix PluginKit framework
+        working-directory: Gnoix
+        run: |
+          xcodebuild \
+            -project Gnoix.xcodeproj \
+            -target GnoixPluginKit \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$RUNNER_TEMP/gnoix-derived" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          KIT="$(find "$RUNNER_TEMP/gnoix-derived/Build/Products" -type d -name GnoixPluginKit.framework -print -quit)"
+          test -n "$KIT"
+          mkdir -p "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks"
+          ditto "$KIT" "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/GnoixPluginKit.framework"
+
+      - name: Generate AlohaPlugin Xcode project
+        working-directory: AlohaPlugin
+        run: xcodegen generate
+
+      - name: Build AlohaPlugin framework
+        working-directory: AlohaPlugin
+        run: |
+          xcodebuild \
+            -project AlohaPlugin.xcodeproj \
+            -scheme AlohaPlugin \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/aloha-derived" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          PRODUCT="$(find "$RUNNER_TEMP/aloha-derived/Build/Products" -type d -name AlohaPlugin.framework -print -quit)"
+          test -n "$PRODUCT"
+          mkdir -p "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks"
+          ditto "$PRODUCT" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/AlohaPlugin.framework"
+          ditto "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/GnoixPluginKit.framework" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/GnoixPluginKit.framework"
+          cat > "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/manifest.json" <<'JSON'
+          {
+            "id": "aloha.music",
+            "name": "Aloha Music",
+            "version": "0.1.0",
+            "apiVersion": 1,
+            "entryClass": "AlohaPluginEntry",
+            "binaryPath": "AlohaPlugin.framework/AlohaPlugin",
+            "author": "iSkyJIE",
+            "details": "Aloha music plugin with four player styles"
+          }
+          JSON
+          cd "$RUNNER_TEMP/package"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/AlohaPlugin/AlohaPlugin.gnoixplugin.zip" AlohaPlugin.gnoixplugin
+
+      - name: Verify package structure
+        working-directory: AlohaPlugin
+        run: |
+          unzip -l AlohaPlugin.gnoixplugin.zip
+          test -s AlohaPlugin.gnoixplugin.zip
+
+      - name: Upload installable plugin package
+        uses: actions/upload-artifact@v4
+        with:
+          name: AlohaPlugin-iOS
+          path: AlohaPlugin/AlohaPlugin.gnoixplugin.zip
+          if-no-files-found: error
+          retention-days: 30

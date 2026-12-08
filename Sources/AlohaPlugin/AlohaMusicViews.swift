@@ -106,6 +106,7 @@ struct AlohaMiniPlayerView: View {
                     Text(track.artist).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button { playback.presentsFullPlayer = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
                 Button { playback.skipPrevious() } label: { Image(systemName: "backward.end.fill") }
                 Button { playback.togglePlayback() } label: { Image(systemName: playback.isPlaying ? "pause.fill" : "play.fill") }
                 Button { playback.skipNext() } label: { Image(systemName: "forward.end.fill") }
@@ -118,10 +119,9 @@ struct AlohaMiniPlayerView: View {
 
 struct AlohaFullPlayerPresenter: View {
     @EnvironmentObject private var playback: AlohaPlaybackController
-    @State private var presented = false
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
-            .sheet(isPresented: $presented) { AlohaPlayerScreen().environmentObject(playback) }
+            .sheet(isPresented: $playback.presentsFullPlayer) { AlohaPlayerScreen().environmentObject(playback) }
     }
 }
 
@@ -257,7 +257,7 @@ private func albumArt(size: CGFloat) -> some View {
 private func trackInfo(light: Bool) -> some View {
     VStack(spacing: 6) {
         Text(AlohaPlaybackController.shared.currentTrack?.title ?? "Not Playing").font(.title2.bold()).lineLimit(1)
-        Text(AlohaPlaybackController.shared.currentTrack?.artist ?? "AlohaPlugin").foregroundStyle(light ? .white.opacity(0.7) : .secondary)
+        Text(AlohaPlaybackController.shared.currentTrack?.artist ?? "AlohaPlugin").foregroundStyle(light ? Color.white.opacity(0.7) : Color.secondary)
     }.multilineTextAlignment(.center)
 }
 
@@ -285,7 +285,7 @@ private func transport(light: Bool) -> some View {
                 .foregroundStyle(light ? Color.black : Color.white)
         }
         Button { AlohaPlaybackController.shared.skipNext() } label: { Image(systemName: "forward.end.fill").font(.title2) }
-    }.buttonStyle(.plain).foregroundStyle(light ? .white : .black)
+    }.buttonStyle(.plain).foregroundStyle(light ? Color.white : Color.black)
 }
 
 private func time(_ seconds: Double) -> String {

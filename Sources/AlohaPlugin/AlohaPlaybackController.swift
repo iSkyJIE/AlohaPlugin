@@ -33,6 +33,7 @@ final class AlohaPlaybackController: ObservableObject {
     @Published private(set) var elapsed: Double = 0
     @Published private(set) var duration: Double = 0
     @Published var selectedSkin: AlohaPlayerSkin = .standard
+    @Published var presentsFullPlayer = false
     @Published var searchText = ""
     @Published var streamURLText = ""
     @Published var errorMessage: String?
