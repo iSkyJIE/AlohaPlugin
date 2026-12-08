@@ -49,7 +49,7 @@ jobs:
         run: |
           xcodebuild \
             -workspace Gnoix.xcworkspace \
-            -scheme GnoixPluginKit \
+            -target GnoixPluginKit \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
