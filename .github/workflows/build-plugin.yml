@@ -109,7 +109,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks"
           ditto "$PRODUCT" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/AlohaPlugin.framework"
           ditto "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/GnoixPluginKit.framework" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/GnoixPluginKit.framework"
-          ditto "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/Kingfisher.framework" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/Kingfisher.framework"
+          mkdir -p "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/GnoixPluginKit.framework/Frameworks"
+          ditto "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/Kingfisher.framework" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/GnoixPluginKit.framework/Frameworks/Kingfisher.framework"
           cat > "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/manifest.json" <<'JSON'
           {
             "id": "aloha.music",
