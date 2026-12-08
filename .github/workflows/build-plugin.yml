@@ -44,10 +44,10 @@ jobs:
             -target GnoixPluginKit \
             -configuration Release \
             -sdk iphoneos \
-            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/gnoix-products" \
+            -derivedDataPath "$RUNNER_TEMP/gnoix-derived" \
             CODE_SIGNING_ALLOWED=NO \
             build
-          KIT="$(find "$RUNNER_TEMP/gnoix-products" -type d -name GnoixPluginKit.framework -print -quit)"
+          KIT="$(find "$RUNNER_TEMP/gnoix-derived/Build/Products" -type d -name GnoixPluginKit.framework -print -quit)"
           test -n "$KIT"
           mkdir -p "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks"
           ditto "$KIT" "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/GnoixPluginKit.framework"
