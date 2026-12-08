@@ -44,34 +44,12 @@ jobs:
         working-directory: Gnoix
         run: pod install --repo-update
 
-      - name: Create a shared build scheme for the standalone PluginKit target
-        working-directory: Gnoix
-        run: |
-          mkdir -p Gnoix.xcodeproj/xcshareddata/xcschemes
-          cat > Gnoix.xcodeproj/xcshareddata/xcschemes/GnoixPluginKit.xcscheme <<'SCHEME'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <Scheme LastUpgradeVersion="1640" version="1.7">
-             <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
-                <BuildActionEntries>
-                   <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
-                      <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="B1A000000000000000000001" BuildableName="GnoixPluginKit.framework" BlueprintName="GnoixPluginKit" ReferencedContainer="container:Gnoix.xcodeproj"/>
-                   </BuildActionEntry>
-                </BuildActionEntries>
-             </BuildAction>
-             <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"/>
-             <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"/>
-             <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES"/>
-             <AnalyzeAction buildConfiguration="Debug"/>
-             <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
-          </Scheme>
-          SCHEME
-
-      - name: Build Gnoix PluginKit from its CocoaPods workspace
+      - name: Build Gnoix host workspace to produce the exact PluginKit and pod frameworks
         working-directory: Gnoix
         run: |
           xcodebuild \
             -workspace Gnoix.xcworkspace \
-            -scheme GnoixPluginKit \
+            -scheme Gnoix \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
@@ -84,11 +62,14 @@ jobs:
           PRODUCTS="$RUNNER_TEMP/gnoix-derived/Build/Products/Release-iphoneos"
           KIT="$(find "$PRODUCTS" -type d -name GnoixPluginKit.framework -print -quit)"
           KINGFISHER="$(find "$PRODUCTS" -type d -name Kingfisher.framework -print -quit)"
+          PODS_KIT="$(find "$PRODUCTS" -type d -name Pods_GnoixPluginKit.framework -print -quit)"
           test -n "$KIT"
           test -n "$KINGFISHER"
+          test -n "$PODS_KIT"
           mkdir -p "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks"
           ditto "$KIT" "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/GnoixPluginKit.framework"
           ditto "$KINGFISHER" "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/Kingfisher.framework"
+          ditto "$PODS_KIT" "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/Pods_GnoixPluginKit.framework"
 
       - name: Generate AlohaPlugin Xcode project
         working-directory: AlohaPlugin
