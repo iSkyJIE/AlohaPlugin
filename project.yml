@@ -15,6 +15,7 @@ targets:
     platform: iOS
     sources:
       - path: Sources/AlohaPlugin
+      - path: Sources/AlohaMusicCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.iskyjie.aloha.plugin.music
