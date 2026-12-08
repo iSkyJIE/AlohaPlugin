@@ -3,12 +3,20 @@ name: Build AlohaPlugin (iOS)
 on:
   push:
     branches: [ feature/music-plugin-port ]
+    paths:
+      - ".github/workflows/**"
+      - "project.yml"
+      - "Sources/**"
   pull_request:
     branches: [ feature/music-plugin-port ]
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: aloha-plugin-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-plugin:
