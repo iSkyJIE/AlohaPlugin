@@ -12,118 +12,12 @@ struct AlohaMusicHomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("ALOHA").font(.caption.bold()).tracking(3).foregroundStyle(.secondary)
-                            Text("Music for every moment").font(.largeTitle.bold())
-                        }
-                        Spacer()
-                        Image(systemName: "waveform").font(.system(size: 34, weight: .light))
-                    }
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("在线音乐").font(.title2.bold())
-                        Text("已接入上游四大曲库搜索；在线解析与原版播放器正在继续移植。")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                        TextField("搜索歌曲、歌手、专辑或歌单", text: $catalogQuery)
-                            .textFieldStyle(.roundedBorder)
-                            .submitLabel(.search)
-                            .onChange(of: catalogQuery) { _, value in
-                                catalogSearch.search(value, kind: catalogKind)
-                            }
-                        Picker("搜索类型", selection: $catalogKind) {
-                            Text("歌曲").tag(MusicSearchKind.songs)
-                            Text("专辑").tag(MusicSearchKind.albums)
-                            Text("歌单").tag(MusicSearchKind.playlists)
-                            Text("综合").tag(MusicSearchKind.top)
-                        }
-                        .pickerStyle(.segmented)
-                        .onChange(of: catalogKind) { _, kind in
-                            catalogSearch.search(catalogQuery, kind: kind, immediately: true)
-                        }
-                        if catalogSearch.busy { ProgressView("正在搜索曲库…") }
-                        if !catalogSearch.failures.isEmpty {
-                            Text("部分音乐源暂时无法响应：\(catalogSearch.failures.keys.map(\.name).joined(separator: "、"))")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        if !catalogSearch.results.isEmpty {
-                            ForEach(catalogSearch.results) { track in
-                                HStack(spacing: 10) {
-                                    Image(systemName: "music.note").frame(width: 34, height: 34)
-                                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(track.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                                        Text(track.artistLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                    }
-                                    Spacer(minLength: 4)
-                                    Text(track.platform.name).font(.caption2).foregroundStyle(.tertiary)
-                                }
-                            }
-                        }
-                        if !catalogSearch.collections.isEmpty {
-                            ForEach(catalogSearch.collections) { collection in
-                                HStack {
-                                    Image(systemName: collection.kind == .album ? "square.stack" : "music.note.list")
-                                    VStack(alignment: .leading) {
-                                        Text(collection.title).font(.subheadline)
-                                        Text(collection.subtitle ?? collection.platform.name).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Text(collection.trackCount.map(String.init) ?? "")
-                                        .font(.caption).foregroundStyle(.tertiary)
-                                }
-                            }
-                        }
-                        Text("手动音频地址测试")
-                            .font(.subheadline.bold())
-                        TextField("歌曲名称", text: $title).textFieldStyle(.roundedBorder)
-                        TextField("音频 URL（https://…）", text: $playback.streamURLText)
-                            .textFieldStyle(.roundedBorder).textInputAutocapitalization(.never).keyboardType(.URL)
-                        Button {
-                            playback.addStream(playback.streamURLText, title: title)
-                            playback.streamURLText = ""
-                            title = ""
-                        } label: {
-                            Label("添加并播放", systemImage: "play.fill").frame(maxWidth: .infinity)
-                        }.buttonStyle(.borderedProminent)
-                    }
-                    .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
-                    if !playback.queue.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("播放队列").font(.title2.bold())
-                            ForEach(playback.queue) { track in
-                                Button {
-                                    playback.play(track)
-                                    showPlayer = true
-                                } label: {
-                                    HStack {
-                                        Image(systemName: "music.note").frame(width: 42, height: 42)
-                                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-                                        VStack(alignment: .leading) {
-                                            Text(track.title).foregroundStyle(.primary)
-                                            Text(track.artist).font(.caption).foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        if playback.currentTrack?.id == track.id { Image(systemName: "waveform") }
-                                    }
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("播放器主题").font(.title2.bold())
-                        ForEach(AlohaPlayerSkin.allCases) { skin in
-                            Button { playback.choose(skin) } label: {
-                                HStack {
-                                    Text(skin.title)
-                                    Spacer()
-                                    if playback.selectedSkin == skin { Image(systemName: "checkmark.circle.fill") }
-                                }
-                                .padding(14)
-                                .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                }.padding()
+                    headerSection
+                    catalogSection
+                    queueSection
+                    skinSection
+                }
+                .padding()
             }
             .navigationTitle("Aloha Music")
             .toolbar {
@@ -140,6 +34,162 @@ struct AlohaMusicHomeView: View {
         )) {
             Button("好", role: .cancel) { playback.errorMessage = nil }
         } message: { Text(playback.errorMessage ?? "") }
+    }
+
+    private var headerSection: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("ALOHA").font(.caption.bold()).tracking(3).foregroundStyle(.secondary)
+                Text("Music for every moment").font(.largeTitle.bold())
+            }
+            Spacer()
+            Image(systemName: "waveform").font(.system(size: 34, weight: .light))
+        }
+    }
+
+    private var catalogSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("在线音乐").font(.title2.bold())
+            Text("已接入上游四大曲库搜索；在线解析与原版播放器正在继续移植。")
+                .font(.subheadline).foregroundStyle(.secondary)
+            searchControls
+            searchStatus
+            searchResults
+            manualStreamControls
+        }
+        .padding()
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    private var searchControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextField("搜索歌曲、歌手、专辑或歌单", text: $catalogQuery)
+                .textFieldStyle(.roundedBorder)
+                .submitLabel(.search)
+                .onChange(of: catalogQuery) { _, value in
+                    catalogSearch.search(value, kind: catalogKind)
+                }
+            Picker("搜索类型", selection: $catalogKind) {
+                Text("歌曲").tag(MusicSearchKind.songs)
+                Text("专辑").tag(MusicSearchKind.albums)
+                Text("歌单").tag(MusicSearchKind.playlists)
+                Text("综合").tag(MusicSearchKind.top)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: catalogKind) { _, kind in
+                catalogSearch.search(catalogQuery, kind: kind, immediately: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var searchStatus: some View {
+        if catalogSearch.busy {
+            ProgressView("正在搜索曲库…")
+        }
+        if !catalogSearch.failures.isEmpty {
+            let sourceNames = catalogSearch.failures.keys.map { $0.name }.joined(separator: "、")
+            Text("部分音乐源暂时无法响应：\(sourceNames)")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var searchResults: some View {
+        if !catalogSearch.results.isEmpty {
+            VStack(spacing: 10) {
+                ForEach(catalogSearch.results) { track in
+                    HStack(spacing: 10) {
+                        Image(systemName: "music.note").frame(width: 34, height: 34)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(track.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                            Text(track.artistLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        Text(track.platform.name).font(.caption2).foregroundStyle(.tertiary)
+                    }
+                }
+            }
+        }
+        if !catalogSearch.collections.isEmpty {
+            VStack(spacing: 10) {
+                ForEach(catalogSearch.collections) { collection in
+                    HStack {
+                        Image(systemName: collection.kind == .album ? "square.stack" : "music.note.list")
+                        VStack(alignment: .leading) {
+                            Text(collection.title).font(.subheadline)
+                            Text(collection.subtitle ?? collection.platform.name).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(collection.trackCount.map(String.init) ?? "")
+                            .font(.caption).foregroundStyle(.tertiary)
+                    }
+                }
+            }
+        }
+    }
+
+    private var manualStreamControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("手动音频地址测试").font(.subheadline.bold())
+            TextField("歌曲名称", text: $title).textFieldStyle(.roundedBorder)
+            TextField("音频 URL（https://…）", text: $playback.streamURLText)
+                .textFieldStyle(.roundedBorder).textInputAutocapitalization(.never).keyboardType(.URL)
+            Button {
+                playback.addStream(playback.streamURLText, title: title)
+                playback.streamURLText = ""
+                title = ""
+            } label: {
+                Label("添加并播放", systemImage: "play.fill").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+        }
+    }
+
+    @ViewBuilder
+    private var queueSection: some View {
+        if !playback.queue.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("播放队列").font(.title2.bold())
+                ForEach(playback.queue) { track in
+                    Button {
+                        playback.play(track)
+                        showPlayer = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "music.note").frame(width: 42, height: 42)
+                                .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+                            VStack(alignment: .leading) {
+                                Text(track.title).foregroundStyle(.primary)
+                                Text(track.artist).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if playback.currentTrack?.id == track.id { Image(systemName: "waveform") }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var skinSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("播放器主题").font(.title2.bold())
+            ForEach(AlohaPlayerSkin.allCases) { skin in
+                Button { playback.choose(skin) } label: {
+                    HStack {
+                        Text(skin.title)
+                        Spacer()
+                        if playback.selectedSkin == skin { Image(systemName: "checkmark.circle.fill") }
+                    }
+                    .padding(14)
+                    .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 }
 
