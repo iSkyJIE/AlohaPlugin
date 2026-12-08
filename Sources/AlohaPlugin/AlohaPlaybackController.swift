@@ -38,20 +38,24 @@ final class AlohaPlaybackController: ObservableObject {
 
     private var player: AVPlayer?
     private var timeObserver: Any?
-    private weak var contextStorage: GnoixStorageProviding?
+    private weak var preferences: GnoixPreferencesProviding?
     var onTrackChange: (() -> Void)?
 
     private init() {
-        selectedSkin = AlohaPlayerSkin(rawValue: UserDefaults.standard.string(forKey: "aloha.music.playerSkin") ?? "") ?? .standard
         configureAudioSession()
         configureRemoteCommands()
     }
 
-    func configure(context: GnoixModuleContext) { contextStorage = context.storage }
+    func configure(context: GnoixModuleContext) {
+        preferences = context.preferences
+        selectedSkin = AlohaPlayerSkin(
+            rawValue: context.preferences.string(forKey: "playerSkin") ?? ""
+        ) ?? .standard
+    }
 
     func choose(_ skin: AlohaPlayerSkin) {
         selectedSkin = skin
-        UserDefaults.standard.set(skin.rawValue, forKey: "aloha.music.playerSkin")
+        preferences?.set(skin.rawValue, forKey: "playerSkin")
     }
 
     func addStream(_ urlString: String, title: String) {
