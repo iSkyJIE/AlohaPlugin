@@ -78,7 +78,7 @@ jobs:
             -sdk iphoneos \
             -derivedDataPath "$RUNNER_TEMP/gnoix-derived" \
             CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/gnoix-products" \
-            FRAMEWORK_SEARCH_PATHS="$(inherited) $RUNNER_TEMP/pods-derived/Build/Products/Release-iphoneos" \
+            FRAMEWORK_SEARCH_PATHS="\$(inherited) $RUNNER_TEMP/pods-derived/Build/Products/Release-iphoneos" \
             CODE_SIGNING_ALLOWED=NO \
             build
           KIT="$(find "$RUNNER_TEMP/gnoix-products" -type d -name GnoixPluginKit.framework -print -quit)"
