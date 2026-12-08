@@ -31,7 +31,7 @@ public actor MusicHealth {
     /// the subscription brings its own number (`CloudMusic.Channel.budget`); a service with neither is unlimited here.
     static let budgets: [String: Int] = ["gdstudio": 50, "lx": 60]
     static func budget(_ service: String) -> Int? {
-        budgets[service] ?? CloudMusic.current?.channel(MusicProviderID(rawValue: service))?.budget
+        budgets[service]
     }
     static let window: TimeInterval = 5 * 60
 
