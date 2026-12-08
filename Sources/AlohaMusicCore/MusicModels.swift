@@ -183,7 +183,7 @@ public struct MusicProviderID: RawRepresentable, Codable, Sendable, Hashable {
         switch self {
         case .extension: L10n.text("Extension")
         case .lx: L10n.text("LX Music Sources")
-        default: CloudMusic.current?.channel(self)?.name ?? rawValue
+        default: rawValue
         }
     }
 }
@@ -375,55 +375,23 @@ public enum MusicProviderError: LocalizedError, Hashable, Sendable {
     }
 }
 
-/// Viewer choices for music, kept in user defaults.
+/// Viewer choices for music, stored locally by the standalone plugin.
 public struct MusicPreferences: Equatable, Sendable {
     public var quality: MusicQualityPreference
     public var disabled: Set<MusicProviderID>
-    /// The keys the listener entered, by channel, for the channels that need one (`CloudMusic.Channel.keyLabel`).
     public var keys: [String: String]
-    public init(quality: MusicQualityPreference = .losslessPreferred, disabled: Set<MusicProviderID> = [], keys: [String: String] = [:]) {
-        self.quality = quality; self.disabled = disabled; self.keys = keys
-    }
-
+    public init(quality: MusicQualityPreference = .losslessPreferred, disabled: Set<MusicProviderID> = [], keys: [String: String] = [:]) { self.quality = quality; self.disabled = disabled; self.keys = keys }
     public func key(_ provider: MusicProviderID) -> String { (keys[provider.rawValue] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    /// A channel is used while it is switched on; one that needs a key stays off until it has one.
-    public func enabled(_ provider: MusicProviderID) -> Bool {
-        guard !disabled.contains(provider) else { return false }
-        return CloudMusic.current?.channel(provider)?.keyLabel == nil || !key(provider).isEmpty
+    public func enabled(_ provider: MusicProviderID) -> Bool { !disabled.contains(provider) }
+    public static func load(_ defaults: UserDefaults = .standard) -> MusicPreferences {
+        let quality = defaults.string(forKey: "musicQuality").flatMap(MusicQualityPreference.init(rawValue:)) ?? .losslessPreferred
+        let disabled = Set((defaults.stringArray(forKey: "musicDisabledProviders") ?? []).map(MusicProviderID.init(rawValue:)))
+        let keys = defaults.dictionary(forKey: "musicProviderKeys") as? [String: String] ?? [:]
+        return MusicPreferences(quality: quality, disabled: disabled, keys: keys)
     }
-
-    public static func load(_ defaults: UserDefaults = .standard) -> MusicPreferences { load(defaults, keys: keysVault) }
-    static func load(_ defaults: UserDefaults, keys vault: SecretVault) -> MusicPreferences {
-        MusicPreferences(quality: defaults.string(forKey: "musicQuality").flatMap(MusicQualityPreference.init(rawValue:)) ?? .losslessPreferred,
-                         disabled: Set((defaults.stringArray(forKey: "musicDisabledProviders") ?? []).map(MusicProviderID.init(rawValue:))),
-                         keys: vault.decoded([String: String].self) ?? [:])
-    }
-
-    public func save(_ defaults: UserDefaults = .standard) { save(defaults, keys: Self.keysVault) }
-    func save(_ defaults: UserDefaults, keys vault: SecretVault) {
+    public func save(_ defaults: UserDefaults = .standard) {
         defaults.set(quality.rawValue, forKey: "musicQuality")
         defaults.set(disabled.map(\.rawValue).sorted(), forKey: "musicDisabledProviders")
-        let keys = keys.filter { !$0.value.isEmpty }
-        guard keys != vault.decoded([String: String].self) ?? [:] else { return }
-        do { try vault.encode(keys.isEmpty ? nil : keys) } catch {
-            Diagnostics.shared.record(.warning, "secrets", "music channel keys not saved: \(error)")
-        }
-    }
-
-    /// The keys are in the Keychain (#3782). They used to be in user defaults (`musicChannelKeys`; up to 1.8.17 one
-    /// `musicHYWKey`); the first read moves them in and removes those.
-    static let keysVault = SecretVault(store: SecretStores.app, account: "music-channel-keys", legacyFile: nil,
-                                              legacyOther: SecretStores.isApp ? legacyKeys(.standard) : nil)
-    static func legacyKeys(_ defaults: UserDefaults) -> LegacySecret {
-        LegacySecret(read: {
-            var keys = defaults.dictionary(forKey: "musicChannelKeys") as? [String: String] ?? [:]
-            if keys["hyw"] == nil, let earlier = defaults.string(forKey: "musicHYWKey"), !earlier.isEmpty { keys["hyw"] = earlier }
-            keys = keys.filter { !$0.value.isEmpty }
-            return keys.isEmpty ? nil : try? JSONEncoder().encode(keys)
-        }, remove: {
-            defaults.removeObject(forKey: "musicChannelKeys")
-            defaults.removeObject(forKey: "musicHYWKey")
-        })
+        defaults.set(keys.filter { !$0.value.isEmpty }, forKey: "musicProviderKeys")
     }
 }
