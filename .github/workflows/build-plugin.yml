@@ -7,6 +7,9 @@ on:
       - ".github/workflows/**"
       - "project.yml"
       - "Sources/**"
+      - "Upstream/**"
+      - "Docs/**"
+      - "Podfile*"
   pull_request:
     branches: [ feature/music-plugin-port ]
   workflow_dispatch:
