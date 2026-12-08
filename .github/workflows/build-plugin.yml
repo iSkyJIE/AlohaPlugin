@@ -36,6 +36,17 @@ jobs:
         working-directory: Gnoix
         run: pod install --repo-update
 
+      - name: Build PluginKit's Kingfisher dependency
+        working-directory: Gnoix
+        run: |
+          xcodebuild \
+            -project Pods/Pods.xcodeproj \
+            -target Kingfisher \
+            -configuration Release \
+            -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
       - name: Build the exact Gnoix PluginKit framework
         working-directory: Gnoix
         run: |
@@ -51,6 +62,9 @@ jobs:
           test -n "$KIT"
           mkdir -p "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks"
           ditto "$KIT" "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/GnoixPluginKit.framework"
+          KINGFISHER="$(find "$GITHUB_WORKSPACE/Gnoix/build/Release-iphoneos" -type d -name Kingfisher.framework -print -quit)"
+          test -n "$KINGFISHER"
+          ditto "$KINGFISHER" "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/Kingfisher.framework"
 
       - name: Generate AlohaPlugin Xcode project
         working-directory: AlohaPlugin
@@ -73,6 +87,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks"
           ditto "$PRODUCT" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/AlohaPlugin.framework"
           ditto "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/GnoixPluginKit.framework" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/GnoixPluginKit.framework"
+          ditto "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/Kingfisher.framework" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/Kingfisher.framework"
           cat > "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/manifest.json" <<'JSON'
           {
             "id": "aloha.music",
