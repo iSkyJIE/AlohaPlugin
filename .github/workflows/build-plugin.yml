@@ -53,7 +53,7 @@ jobs:
         run: |
           xcodebuild \
             -project Pods/Pods.xcodeproj \
-            -target Pods-GnoixPluginKit \
+            -scheme Pods-GnoixPluginKit \
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath "$RUNNER_TEMP/pods-derived" \
@@ -76,7 +76,6 @@ jobs:
             -target GnoixPluginKit \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath "$RUNNER_TEMP/gnoix-derived" \
             CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/gnoix-products" \
             FRAMEWORK_SEARCH_PATHS="\$(inherited) $RUNNER_TEMP/pods-derived/Build/Products/Release-iphoneos" \
             CODE_SIGNING_ALLOWED=NO \
