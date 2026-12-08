@@ -1,6 +1,9 @@
 import Foundation
 
 extension QQMusicCatalog: MusicCollectionSource {
+    static func chartID(_ collection: MusicCollection) -> String? { nil }
+    func chartTracks(_ chart: String) async throws -> [MusicTrack] { [] }
+
     public func searchCollections(_ query: String, kind: MusicCollection.Kind, page: Int) async throws -> [MusicCollection] {
         let json = try await call(module: "music.search.SearchCgiService", method: "DoSearchForQQMusicMobile", param: [
             "query": query, "num_per_page": Self.pageSize, "page_num": page, "search_type": kind == .album ? 2 : 3,
