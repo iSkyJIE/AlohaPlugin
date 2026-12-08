@@ -1,7 +1,0 @@
-.DS_Store
-DerivedData/
-build/
-*.xcuserstate
-AlohaPlugin.xcodeproj/
-Frameworks/*.framework/
-AlohaPlugin.gnoixplugin.zip

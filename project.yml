@@ -29,7 +29,7 @@ targets:
         INFOPLIST_KEY_GnoixPluginDescription: Music player with four original player skins
         CODE_SIGNING_ALLOWED: NO
         FRAMEWORK_SEARCH_PATHS: "$(inherited) $(PROJECT_DIR)/Frameworks"
-        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @loader_path/Frameworks @executable_path/Frameworks"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @loader_path/../Frameworks @loader_path/Frameworks @executable_path/Frameworks"
       configs:
         Release:
           SWIFT_OPTIMIZATION_LEVEL: "-O"

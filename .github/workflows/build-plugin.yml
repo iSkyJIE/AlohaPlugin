@@ -93,6 +93,7 @@ jobs:
         run: |
           unzip -l AlohaPlugin.gnoixplugin.zip
           test -s AlohaPlugin.gnoixplugin.zip
+          plutil -lint "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/manifest.json" || python3 -m json.tool "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/manifest.json" >/dev/null
 
       - name: Upload installable plugin package
         uses: actions/upload-artifact@v4
