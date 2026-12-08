@@ -42,7 +42,7 @@ struct AlohaMusicHomeView: View {
                         }
                         if catalogSearch.busy { ProgressView("正在搜索曲库…") }
                         if !catalogSearch.failures.isEmpty {
-                            Text("部分音乐源暂时无法响应：\(catalogSearch.failures.keys.map(\\.name).joined(separator: "、"))")
+                            Text("部分音乐源暂时无法响应：\(catalogSearch.failures.keys.map(\.name).joined(separator: "、"))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         if !catalogSearch.results.isEmpty {
