@@ -55,6 +55,21 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
+      - name: Build the Gnoix PluginKit CocoaPods umbrella framework
+        working-directory: Gnoix
+        run: |
+          xcodebuild \
+            -project Pods/Pods.xcodeproj \
+            -target Pods-GnoixPluginKit \
+            -configuration Release \
+            -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          PODS_KIT="$(find "$GITHUB_WORKSPACE/Gnoix/build/Release-iphoneos" -type d -name Pods_GnoixPluginKit.framework -print -quit)"
+          test -n "$PODS_KIT"
+          mkdir -p "$RUNNER_TEMP/gnoix-products"
+          ditto "$PODS_KIT" "$RUNNER_TEMP/gnoix-products/Pods_GnoixPluginKit.framework"
+
       - name: Build the exact Gnoix PluginKit framework
         working-directory: Gnoix
         run: |
@@ -73,6 +88,7 @@ jobs:
           KINGFISHER="$(find "$GITHUB_WORKSPACE/Gnoix/build/Release-iphoneos" -type d -name Kingfisher.framework -print -quit)"
           test -n "$KINGFISHER"
           ditto "$KINGFISHER" "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/Kingfisher.framework"
+          ditto "$RUNNER_TEMP/gnoix-products/Pods_GnoixPluginKit.framework" "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/Pods_GnoixPluginKit.framework"
 
       - name: Generate AlohaPlugin Xcode project
         working-directory: AlohaPlugin
@@ -96,6 +112,7 @@ jobs:
           ditto "$PRODUCT" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/AlohaPlugin.framework"
           ditto "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/GnoixPluginKit.framework" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/GnoixPluginKit.framework"
           ditto "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/Kingfisher.framework" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/Kingfisher.framework"
+          ditto "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/Pods_GnoixPluginKit.framework" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/Pods_GnoixPluginKit.framework"
           cat > "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/manifest.json" <<'JSON'
           {
             "id": "aloha.music",
