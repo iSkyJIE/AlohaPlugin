@@ -38,7 +38,9 @@ final class AlohaPlaybackController: ObservableObject {
 
     private var player: AVPlayer?
     private var timeObserver: Any?
+    private var endObserver: NSObjectProtocol?
     private weak var preferences: GnoixPreferencesProviding?
+
     var onTrackChange: (() -> Void)?
 
     private init() {
@@ -64,8 +66,12 @@ final class AlohaPlaybackController: ObservableObject {
             errorMessage = "请输入有效的音频 URL"
             return
         }
-        let track = AlohaTrack(title: title.isEmpty ? url.deletingPathExtension().lastPathComponent : title, streamURL: url)
+        let track = AlohaTrack(
+            title: title.isEmpty ? url.deletingPathExtension().lastPathComponent : title,
+            streamURL: url
+        )
         queue.append(track)
+        refreshRemoteCommandAvailability()
         if currentTrack == nil { play(track) }
     }
 
@@ -74,26 +80,44 @@ final class AlohaPlaybackController: ObservableObject {
             errorMessage = "该曲目尚无可播放地址"
             return
         }
+
         player?.pause()
-        if let timeObserver, let player { player.removeTimeObserver(timeObserver) }
+        removePlayerObservers()
         currentTrack = track
-        player = AVPlayer(url: url)
-        player?.play()
+        elapsed = 0
+        duration = 0
+        configureAudioSession()
+
+        let item = AVPlayerItem(url: url)
+        let nextPlayer = AVPlayer(playerItem: item)
+        player = nextPlayer
+        observePlayer(nextPlayer, item: item)
+        nextPlayer.play()
         isPlaying = true
-        observePlayer()
         updateNowPlaying()
+        refreshRemoteCommandAvailability()
         onTrackChange?()
     }
 
     func togglePlayback() {
         guard let player else { return }
-        if isPlaying { player.pause() } else { player.play() }
-        isPlaying.toggle()
+        if isPlaying {
+            player.pause()
+            isPlaying = false
+        } else {
+            configureAudioSession()
+            player.play()
+            isPlaying = true
+        }
         updateNowPlaying()
     }
 
     func seek(to value: Double) {
-        player?.seek(to: CMTime(seconds: max(0, value), preferredTimescale: 600))
+        guard let player else { return }
+        let target = max(0, min(value, duration > 0 ? duration : value))
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600)) { [weak self] _ in
+            Task { @MainActor in self?.updateNowPlaying() }
+        }
     }
 
     func skipNext() {
@@ -104,29 +128,45 @@ final class AlohaPlaybackController: ObservableObject {
     }
 
     func skipPrevious() {
+        guard currentTrack != nil else { return }
+        if elapsed > 3 {
+            seek(to: 0)
+            return
+        }
         guard let track = currentTrack,
               let index = queue.firstIndex(where: { $0.id == track.id }),
-              index > 0 else { return }
+              index > 0 else {
+            seek(to: 0)
+            return
+        }
         play(queue[index - 1])
     }
 
     private func configureAudioSession() {
         #if os(iOS)
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.allowAirPlay, .allowBluetoothA2DP])
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch { errorMessage = error.localizedDescription }
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(
+                .playback,
+                mode: .default,
+                options: [.allowAirPlay, .allowBluetoothA2DP]
+            )
+            try session.setActive(true)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
         #endif
     }
 
     private func configureRemoteCommands() {
         let commands = MPRemoteCommandCenter.shared()
+
         commands.playCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.player?.play(); self?.isPlaying = true }
+            Task { @MainActor in self?.togglePlaybackIfNeeded(playing: true) }
             return .success
         }
         commands.pauseCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.player?.pause(); self?.isPlaying = false }
+            Task { @MainActor in self?.togglePlaybackIfNeeded(playing: false) }
             return .success
         }
         commands.nextTrackCommand.addTarget { [weak self] _ in
@@ -137,33 +177,94 @@ final class AlohaPlaybackController: ObservableObject {
             Task { @MainActor in self?.skipPrevious() }
             return .success
         }
+        commands.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            Task { @MainActor in self?.seek(to: event.positionTime) }
+            return .success
+        }
+
+        commands.playCommand.isEnabled = true
+        commands.pauseCommand.isEnabled = true
+        commands.changePlaybackPositionCommand.isEnabled = true
+        refreshRemoteCommandAvailability()
     }
 
-    private func observePlayer() {
-        guard let player else { return }
-        timeObserver = player.addPeriodicTimeObserver(
+    private func togglePlaybackIfNeeded(playing: Bool) {
+        guard let player, isPlaying != playing else { return }
+        if playing {
+            configureAudioSession()
+            player.play()
+        } else {
+            player.pause()
+        }
+        isPlaying = playing
+        updateNowPlaying()
+    }
+
+    private func observePlayer(_ observedPlayer: AVPlayer, item: AVPlayerItem) {
+        timeObserver = observedPlayer.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
             queue: .main
-        ) { [weak self] time in
+        ) { [weak self, weak observedPlayer] time in
             Task { @MainActor in
-                guard let self else { return }
-                self.elapsed = time.seconds.isFinite ? time.seconds : 0
-                let seconds = player.currentItem?.duration.seconds ?? 0
-                self.duration = seconds.isFinite ? seconds : 0
+                guard let self, let observedPlayer else { return }
+                let seconds = time.seconds
+                self.elapsed = seconds.isFinite && seconds >= 0 ? seconds : 0
+                let itemDuration = observedPlayer.currentItem?.duration.seconds ?? 0
+                self.duration = itemDuration.isFinite && itemDuration > 0 ? itemDuration : 0
                 self.updateNowPlaying()
             }
         }
+
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.skipNext() }
+        }
+    }
+
+    private func removePlayerObservers() {
+        if let timeObserver, let player {
+            player.removeTimeObserver(timeObserver)
+        }
+        timeObserver = nil
+
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+        }
+        endObserver = nil
+    }
+
+    private func refreshRemoteCommandAvailability() {
+        let hasTrack = currentTrack != nil
+        let hasNext = currentTrack.flatMap { track in
+            queue.firstIndex(where: { $0.id == track.id })
+        }.map { queue.indices.contains($0 + 1) } ?? false
+
+        let commands = MPRemoteCommandCenter.shared()
+        commands.nextTrackCommand.isEnabled = hasNext
+        commands.previousTrackCommand.isEnabled = hasTrack
     }
 
     private func updateNowPlaying() {
-        guard let track = currentTrack else { return }
+        guard let track = currentTrack else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
+
+        let index = queue.firstIndex(where: { $0.id == track.id })
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: track.title,
             MPMediaItemPropertyArtist: track.artist,
             MPMediaItemPropertyAlbumTitle: track.album,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
             MPMediaItemPropertyPlaybackDuration: duration,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
+            MPNowPlayingInfoPropertyPlaybackQueueIndex: index ?? 0,
+            MPNowPlayingInfoPropertyPlaybackQueueCount: queue.count
         ]
     }
 }
