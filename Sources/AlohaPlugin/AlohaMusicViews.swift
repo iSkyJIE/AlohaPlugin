@@ -1,4 +1,6 @@
 import SwiftUI
+import SceneKit
+import UIKit
 
 struct AlohaMusicHomeView: View {
     @EnvironmentObject private var playback: AlohaPlaybackController
@@ -326,38 +328,119 @@ private struct StudioPlayerSkin: View {
 
 private struct TurntablePlayerSkin: View {
     @EnvironmentObject private var playback: AlohaPlaybackController
-    @State private var rotation = 0.0
+
     var body: some View {
-        ZStack {
-            Color(white: 0.035).ignoresSafeArea()
-            VStack(spacing: 18) {
-                HStack {
-                    Text("ALOHA RECORDS").font(.caption.bold()).tracking(3)
-                    Spacer()
-                    Text("33⅓ RPM").font(.caption.monospaced())
-                }.foregroundStyle(.white.opacity(0.7))
-                Spacer()
-                ZStack {
-                    RoundedRectangle(cornerRadius: 28).fill(Color(white: 0.13)).frame(height: 330)
-                    Circle().fill(LinearGradient(colors: [.gray, .black, .gray], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 285, height: 285)
-                    ForEach(0..<8) { i in
-                        Circle().stroke(.white.opacity(0.10), lineWidth: 1)
-                            .frame(width: CGFloat(70 + i * 28), height: CGFloat(70 + i * 28))
+        GeometryReader { proxy in
+            ZStack {
+                Color(white: 0.035).ignoresSafeArea()
+                VStack(spacing: 14) {
+                    HStack {
+                        Text("ALOHA RECORDS").font(.caption.bold()).tracking(3)
+                        Spacer()
+                        Text("33⅓ RPM · SCENEKIT").font(.caption.monospaced())
                     }
-                    albumArt(size: 116).clipShape(Circle())
-                    Circle().fill(.white).frame(width: 10, height: 10)
+                    .foregroundStyle(.white.opacity(0.7))
+
+                    AlohaTurntableSceneView(
+                        queue: playback.queue,
+                        currentTrackID: playback.currentTrack?.id,
+                        isPlaying: playback.isPlaying,
+                        progress: playback.duration > 0 ? playback.elapsed / playback.duration : 0
+                    )
+                    .frame(height: min(max(proxy.size.height * 0.52, 300), 460))
+                    .clipShape(RoundedRectangle(cornerRadius: 24))
+
+                    trackInfo(playback, light: true)
+                    progress(playback, light: true)
+                    transport(playback, light: true)
+                    Spacer(minLength: 0)
                 }
-                .rotation3DEffect(.degrees(8), axis: (x: 1, y: 0, z: 0))
-                .rotationEffect(.degrees(rotation))
-                .onChange(of: playback.isPlaying) { _, playing in
-                    if playing { withAnimation(.linear(duration: 8).repeatForever(autoreverses: false)) { rotation += 360 } }
+                .padding(22)
+                .foregroundStyle(.white)
+            }
+        }
+    }
+}
+
+/// The upstream GLB model and animation stage, rendered by SceneKit inside the plugin.
+private struct AlohaTurntableSceneView: UIViewRepresentable {
+    let queue: [AlohaTrack]
+    let currentTrackID: UUID?
+    let isPlaying: Bool
+    let progress: Double
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> SCNView {
+        let view = SCNView(frame: .zero)
+        view.backgroundColor = UIColor.clear
+        view.antialiasingMode = .multisampling4X
+        view.preferredFramesPerSecond = 30
+        view.autoenablesDefaultLighting = false
+        view.allowsCameraControl = false
+        view.isPlaying = true
+        context.coordinator.attach(to: view)
+        context.coordinator.update(view, queue: queue, currentTrackID: currentTrackID, isPlaying: isPlaying, progress: progress)
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
+        view.addGestureRecognizer(pan)
+        return view
+    }
+
+    func updateUIView(_ view: SCNView, context: Context) {
+        context.coordinator.update(view, queue: queue, currentTrackID: currentTrackID, isPlaying: isPlaying, progress: progress)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        private var stage: TurntableStage?
+
+        func attach(to view: SCNView) {
+            guard stage == nil,
+                  let url = Bundle(for: AlohaPluginEntry.self).url(forResource: "turntable", withExtension: "glb"),
+                  let data = try? Data(contentsOf: url),
+                  let model = try? GLBModel(data: data) else { return }
+
+            let stage = TurntableStage(model: model, light: true)
+            self.stage = stage
+            view.scene = stage.scene
+            view.pointOfView = stage.cameraNode
+            view.delegate = stage
+            stage.onPace = { [weak view] pace in
+                view?.isPlaying = pace != .still
+            }
+            view.isPlaying = true
+        }
+
+        func update(_ view: SCNView, queue: [AlohaTrack], currentTrackID: UUID?, isPlaying: Bool, progress: Double) {
+            guard let stage else { return }
+            var inputs = stage.inputs
+            inputs.records = queue.map {
+                TurntableRecord(id: $0.id.uuidString, title: $0.title, artist: $0.artist)
+            }
+            inputs.current = queue.firstIndex(where: { $0.id == currentTrackID })
+            inputs.playing = isPlaying
+            inputs.progress = max(0, min(1, progress))
+            inputs.browsing = true
+            inputs.aspect = Double(max(view.bounds.width, 1)) / Double(max(view.bounds.height, 1))
+            inputs.height = Double(view.bounds.height)
+            inputs.top = 0.05
+            inputs.bottom = 0.08
+            stage.inputs = inputs
+        }
+
+        @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
+            guard let stage, let view = gesture.view else { return }
+            let delta = gesture.translation(in: view)
+            if gesture.state == .changed {
+                if abs(delta.x) > abs(delta.y) {
+                    stage.drag(by: Double(-delta.x) / 160)
+                } else {
+                    stage.orbit(yaw: Double(delta.x) * 0.12, pitch: Double(-delta.y) * 0.12)
                 }
-                trackInfo(playback, light: true)
-                progress(playback, light: true)
-                transport(playback, light: true)
-                Spacer()
-            }.padding(24).foregroundStyle(.white)
+                gesture.setTranslation(.zero, in: view)
+            } else if gesture.state == .ended || gesture.state == .cancelled {
+                stage.endDrag(velocity: Double(-gesture.velocity(in: view).x) / 160)
+            }
         }
     }
 }
