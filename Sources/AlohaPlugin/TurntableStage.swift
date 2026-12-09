@@ -709,7 +709,10 @@ final class TurntableStage: NSObject, SCNSceneRendererDelegate, @unchecked Senda
                 }
             }
             // Far sleeves fade into the dark.
-            node.opacity = CGFloat(max(0, min(1, 1.4 - abs(d) / Float(window) * 1.5)))
+            let distance = abs(d)
+            let normalizedDistance = distance / Float(window)
+            let opacity = max(0.0, min(1.0, 1.4 - normalizedDistance * 1.5))
+            node.opacity = CGFloat(opacity)
         }
         appliedCovers = coversVersion
     }
