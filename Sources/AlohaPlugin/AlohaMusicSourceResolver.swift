@@ -15,6 +15,7 @@ actor AlohaMusicSourceResolver {
         let platforms: Set<String>
         let budget: Int?
         let requiresKey: Bool
+        let credit: String?
     }
 
     private struct Source {
@@ -88,7 +89,7 @@ actor AlohaMusicSourceResolver {
                     }
                     let headers = result["header"] as? [String: String] ?? [:]
                     let claimed = result["claimed"] as? String
-                    let upstream = result["upstream"] as? String ?? route.channel
+                    let upstream = channel.credit ?? (result["upstream"] as? String) ?? route.channel
                     return ResolvedMusicStream(url: url, headers: headers, claimedQuality: claimed, upstream: upstream)
                 } catch {
                     lastError = error
@@ -124,14 +125,52 @@ actor AlohaMusicSourceResolver {
     private func loadSource() async throws -> Source {
         if let cachedSource, Date().timeIntervalSince(cachedAt) < 300 { return cachedSource }
 
-        var configRequest = URLRequest(url: subscriptionURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-        configRequest.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (configData, configResponse) = try await URLSession.shared.data(for: configRequest)
-        guard (configResponse as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) == true,
-              let root = try JSONSerialization.jsonObject(with: configData) as? [String: Any],
+        if let remoteConfig = await Self.fetch(subscriptionURL),
+           let scriptURL = Self.musicScriptURL(in: remoteConfig),
+           let remoteScript = await Self.fetch(scriptURL),
+           let source = try? Self.makeSource(configData: remoteConfig, scriptData: remoteScript) {
+            cachedSource = source
+            cachedAt = Date()
+            return source
+        }
+
+        guard let bundledConfig = Self.bundledData("tvbox-music", extension: "json"),
+              let bundledScript = Self.bundledData("music", extension: "js") else {
+            throw AlohaMusicSourceError("音乐源暂时无法连接，且插件内没有可用的离线音源副本")
+        }
+        let source = try Self.makeSource(configData: bundledConfig, scriptData: bundledScript)
+        cachedSource = source
+        cachedAt = Date()
+        return source
+    }
+
+    private static func fetch(_ url: URL) async -> Data? {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.setValue(url == URL(string: "https://bright-harbor.pages.dev/v1/tvbox.json") ? "application/json" : "*/*",
+                         forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode) else { return nil }
+        return data
+    }
+
+    private static func bundledData(_ name: String, extension fileExtension: String) -> Data? {
+        guard let url = Bundle(for: AlohaPluginEntry.self).url(forResource: name, withExtension: fileExtension) else {
+            return nil
+        }
+        return try? Data(contentsOf: url)
+    }
+
+    private static func musicScriptURL(in configData: Data) -> URL? {
+        guard let root = try? JSONSerialization.jsonObject(with: configData) as? [String: Any],
               let music = root["yingxiaMusic"] as? [String: Any],
-              let api = music["api"] as? String,
-              let scriptURL = URL(string: api, relativeTo: subscriptionURL)?.absoluteURL else {
+              let api = music["api"] as? String else { return nil }
+        return URL(string: api, relativeTo: URL(string: "https://bright-harbor.pages.dev/v1/tvbox.json"))?.absoluteURL
+    }
+
+    private static func makeSource(configData: Data, scriptData: Data) throws -> Source {
+        guard let root = try JSONSerialization.jsonObject(with: configData) as? [String: Any],
+              let music = root["yingxiaMusic"] as? [String: Any] else {
             throw AlohaMusicSourceError("无法读取音乐源配置 yingxiaMusic")
         }
 
@@ -141,10 +180,12 @@ actor AlohaMusicSourceResolver {
             guard let id = item["id"] as? String else { continue }
             let platforms = Set(item["platforms"] as? [String] ?? [])
             guard !platforms.isEmpty else { continue }
+            let credits = item["credit"] as? [String: String] ?? [:]
             channels[id] = Channel(
                 platforms: platforms,
                 budget: item["budget"] as? Int,
-                requiresKey: item["key"] is [String: Any]
+                requiresKey: item["key"] is [String: Any],
+                credit: credits["zh-Hans"] ?? credits["en"]
             )
         }
 
@@ -155,19 +196,13 @@ actor AlohaMusicSourceResolver {
         }
         guard !routes.isEmpty else { throw AlohaMusicSourceError("音乐源没有可用的频道路由") }
 
-        let (scriptData, scriptResponse) = try await URLSession.shared.data(from: scriptURL)
-        guard (scriptResponse as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) == true,
-              var script = String(data: scriptData, encoding: .utf8), !script.isEmpty else {
-            throw AlohaMusicSourceError("无法下载音乐解析脚本")
+        guard var script = String(data: scriptData, encoding: .utf8), !script.isEmpty else {
+            throw AlohaMusicSourceError("音乐解析脚本为空或编码无效")
         }
-        // The subscription publishes an ES module. The host bridge calls its named play() export directly.
         if let exportStart = script.range(of: "\\nexport {") {
             script = String(script[..<exportStart.lowerBound])
         }
-        let source = Source(routes: routes, channels: channels, script: script)
-        cachedSource = source
-        cachedAt = Date()
-        return source
+        return Source(routes: routes, channels: channels, script: script)
     }
 }
 
