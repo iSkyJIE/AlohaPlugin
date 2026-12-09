@@ -107,7 +107,7 @@ struct AlohaMusicHomeView: View {
                             Text(track.artistLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength: 4)
-                        Text(track.platform.name).font(.caption2).foregroundStyle(.tertiary)
+                        Text(MusicPlatform.allCases.first { track.id.hasPrefix($0.rawValue + ":") }?.name ?? "Music").font(.caption2).foregroundStyle(.tertiary)
                     }
                 }
             }
