@@ -133,9 +133,8 @@ jobs:
           test -s "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/AlohaPlugin.framework/Resources/turntable.glb"
           test -s "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/AlohaPlugin.framework/Resources/tvbox-music.json"
           test -s "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/AlohaPlugin.framework/Resources/music.js"
-          ditto "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/GnoixPluginKit.framework" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/GnoixPluginKit.framework"
-          mkdir -p "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/GnoixPluginKit.framework/Frameworks"
-          ditto "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/Kingfisher.framework" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/GnoixPluginKit.framework/Frameworks/Kingfisher.framework"
+          # GnoixHostUI.framework already embeds and loads the host's single GnoixPluginKit instance.
+          # Do not ship a second copy inside the plugin: that can create a second ModuleRegistry.shared.
           cat > "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/manifest.json" <<'JSON'
           {
             "id": "aloha.music",
