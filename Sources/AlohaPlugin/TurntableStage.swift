@@ -702,7 +702,11 @@ final class TurntableStage: NSObject, SCNSceneRendererDelegate, @unchecked Senda
             posed[index] = pose
             node.simdTransform = shelfTransform(d, lean: lean[record.id] ?? 0)
             // The cover print is unlit (dress): a little dimmer as it folds away. The card is lit by the shelf's lights.
-            let face = CGColor(gray: CGFloat(1 - 0.16 * min(1, abs(d)) - 0.03 * max(0, abs(d) - 1)), alpha: 1)
+            let absoluteDistance: Float = abs(d)
+            let nearFade: Float = min(1.0, absoluteDistance)
+            let farFade: Float = max(0.0, absoluteDistance - 1.0)
+            let brightness: Float = 1.0 - 0.16 * nearFade - 0.03 * farFade
+            let face = CGColor(gray: CGFloat(brightness), alpha: 1)
             node.enumerateHierarchy { item, _ in
                 if let material = item.geometry?.firstMaterial, material.name == "Sleeve front print" {
                     material.multiply.contents = face
