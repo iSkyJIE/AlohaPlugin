@@ -279,10 +279,20 @@ public struct MusicOnlineTTMLSource: Sendable {
 
     private func cacheKey(_ track: MusicTrack, platform: MusicPlatform?) -> String {
         let ids = track.ids.sorted { $0.key.rawValue < $1.key.rawValue }.flatMap { [$0.key.rawValue, $0.value] }
-        let values = [settings.template.isEmpty ? Self.api : settings.template, platform?.rawValue ?? "", track.title,
-                      track.album ?? "", track.tags.sorted().map(\.rawValue).joined(separator: ","), String(track.artists.count)]
-            + track.artists.sorted() + [String(ids.count)] + ids + [track.qqSongID ?? ""]
-        return values.map { "\($0.utf8.count):\($0)" }.joined()
+        let endpoint = settings.template.isEmpty ? Self.api : settings.template
+        let platformID = platform?.rawValue ?? ""
+        let album = track.album ?? ""
+        let sortedTags = track.tags.sorted().map { $0.rawValue }.joined(separator: ",")
+        let sortedArtists = track.artists.sorted()
+        var values: [String] = [endpoint, platformID, track.title, album, sortedTags,
+                                String(track.artists.count)]
+        values.append(contentsOf: sortedArtists)
+        values.append(String(ids.count))
+        values.append(contentsOf: ids)
+        values.append(track.qqSongID ?? "")
+        return values.map { value in
+            String(value.utf8.count) + ":" + value
+        }.joined()
     }
 
     private struct LyricsEnvelope: Decodable {
