@@ -241,6 +241,7 @@ struct AlohaFullPlayerPresenter: View {
 struct AlohaPlayerScreen: View {
     @EnvironmentObject private var playback: AlohaPlaybackController
     @Environment(\.dismiss) private var dismiss
+    @State private var showsLyrics = false
     var body: some View {
         Group {
             switch playback.selectedSkin {
@@ -255,6 +256,14 @@ struct AlohaPlayerScreen: View {
             Button { dismiss() } label: {
                 Image(systemName: "xmark").font(.headline).padding(12).background(.ultraThinMaterial, in: Circle())
             }.padding()
+        }
+        .overlay(alignment: .topLeading) {
+            Button { showsLyrics = true } label: {
+                Image(systemName: "text.quote").font(.headline).padding(12).background(.ultraThinMaterial, in: Circle())
+            }.padding()
+        }
+        .sheet(isPresented: $showsLyrics) {
+            AlohaLyricsSheet().environmentObject(playback)
         }
     }
 }
@@ -459,6 +468,9 @@ private func trackInfo(_ playback: AlohaPlaybackController, light: Bool) -> some
         Text(playback.currentTrack?.title ?? "Not Playing").font(.title2.bold()).lineLimit(1)
         Text(playback.currentTrack?.artist ?? "AlohaPlugin")
             .foregroundStyle(light ? Color.white.opacity(0.7) : Color.secondary)
+        if let credit = playback.currentTrack?.sourceCredit, credit.hasPrefix("音源：") {
+            Text(credit).font(.caption2).foregroundStyle(light ? Color.white.opacity(0.55) : Color.secondary)
+        }
     }.multilineTextAlignment(.center)
 }
 
@@ -495,8 +507,61 @@ private func time(_ seconds: Double) -> String {
     return String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60)
 }
 
+private struct AlohaLyricsSheet: View {
+    @EnvironmentObject private var playback: AlohaPlaybackController
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let lyrics = playback.currentLyrics {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 22) {
+                                ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { index, line in
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text(line.text.isEmpty ? "♪" : line.text)
+                                            .font(.title3.weight(lyrics.index(at: playback.elapsed) == index ? .bold : .medium))
+                                            .foregroundStyle(lyrics.index(at: playback.elapsed) == index ? .primary : .secondary)
+                                        if let translation = line.translation, !translation.isEmpty {
+                                            Text(translation).font(.subheadline).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .id(index)
+                                }
+                            }
+                            .padding(24)
+                        }
+                        .onChange(of: lyrics.index(at: playback.elapsed)) { _, index in
+                            guard let index else { return }
+                            withAnimation(.easeInOut(duration: 0.25)) {
+                                proxy.scrollTo(index, anchor: .center)
+                            }
+                        }
+                    }
+                } else if playback.lyricsLoading {
+                    ProgressView("正在获取歌词…")
+                } else {
+                    ContentUnavailableView("暂无歌词", systemImage: "text.quote", description: Text("该曲目暂时没有可用的在线歌词"))
+                }
+            }
+            .navigationTitle("歌词")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
 struct AlohaMusicSettingsView: View {
     @EnvironmentObject private var playback: AlohaPlaybackController
+    @State private var musicQuality = UserDefaults.standard.string(forKey: "musicQuality") ?? "losslessPreferred"
+    @State private var hywKey = (UserDefaults.standard.dictionary(forKey: "musicProviderKeys") as? [String: String])?["hyw"] ?? ""
+
     var body: some View {
         Form {
             Section("播放器样式") {
@@ -505,9 +570,33 @@ struct AlohaMusicSettingsView: View {
                 }
                 .onChange(of: playback.selectedSkin) { _, skin in playback.choose(skin) }
             }
+            Section("音源与音质") {
+                Picker("音质偏好", selection: $musicQuality) {
+                    Text("无损优先").tag("losslessPreferred")
+                    Text("仅无损").tag("losslessOnly")
+                    Text("高音质").tag("high")
+                    Text("标准音质").tag("standard")
+                }
+                .onChange(of: musicQuality) { _, value in
+                    UserDefaults.standard.set(value, forKey: "musicQuality")
+                }
+                SecureField("HYW 密钥（可选）", text: $hywKey)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onChange(of: hywKey) { _, value in
+                        var keys = UserDefaults.standard.dictionary(forKey: "musicProviderKeys") as? [String: String] ?? [:]
+                        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if trimmed.isEmpty { keys.removeValue(forKey: "hyw") }
+                        else { keys["hyw"] = trimmed }
+                        UserDefaults.standard.set(keys, forKey: "musicProviderKeys")
+                    }
+                Text("默认音源：bright-harbor.pages.dev。GD Music 每 5 分钟最多 50 次请求；星海仅作备用频道并按配置注明来源。未填写 HYW 密钥时会自动跳过该频道。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             Section("关于") {
                 LabeledContent("插件", value: "AlohaPlugin")
                 LabeledContent("播放引擎", value: "AVPlayer")
+                LabeledContent("解析引擎", value: "JavaScriptCore")
                 LabeledContent("版本", value: "0.1.0")
             }
         }
