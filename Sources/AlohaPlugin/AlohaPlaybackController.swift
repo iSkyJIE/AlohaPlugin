@@ -12,14 +12,19 @@ struct AlohaTrack: Identifiable, Equatable {
     var album: String
     var streamURL: URL?
     var headers: [String: String]
+    var sourceTrack: MusicTrack?
+    var sourceCredit: String?
 
-    init(title: String, artist: String = "Unknown Artist", album: String = "", streamURL: URL? = nil, headers: [String: String] = [:]) {
+    init(title: String, artist: String = "Unknown Artist", album: String = "", streamURL: URL? = nil,
+         headers: [String: String] = [:], sourceTrack: MusicTrack? = nil, sourceCredit: String? = nil) {
         self.id = UUID()
         self.title = title
         self.artist = artist
         self.album = album
         self.streamURL = streamURL
         self.headers = headers
+        self.sourceTrack = sourceTrack
+        self.sourceCredit = sourceCredit
     }
 }
 
@@ -38,10 +43,13 @@ final class AlohaPlaybackController: ObservableObject {
     @Published var presentsFullPlayer = false
     @Published var errorMessage: String?
     @Published private(set) var resolvingTrackID: String?
+    @Published private(set) var currentLyrics: MusicLyrics?
+    @Published private(set) var lyricsLoading = false
 
     private var player: AVPlayer?
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
+    private var lyricsTask: Task<Void, Never>?
     private weak var preferences: GnoixPreferencesProviding?
 
     var onTrackChange: (() -> Void)?
@@ -90,7 +98,9 @@ final class AlohaPlaybackController: ObservableObject {
                     artist: sourceTrack.artistLine,
                     album: sourceTrack.album ?? "",
                     streamURL: stream.url,
-                    headers: stream.headers
+                    headers: stream.headers,
+                    sourceTrack: sourceTrack,
+                    sourceCredit: stream.upstream
                 )
                 queue.append(track)
                 refreshRemoteCommandAvailability()
@@ -110,6 +120,7 @@ final class AlohaPlaybackController: ObservableObject {
         player?.pause()
         removePlayerObservers()
         currentTrack = track
+        loadLyrics(for: track.sourceTrack, trackID: track.id)
         elapsed = 0
         duration = 0
         configureAudioSession()
@@ -124,6 +135,22 @@ final class AlohaPlaybackController: ObservableObject {
         updateNowPlaying()
         refreshRemoteCommandAvailability()
         onTrackChange?()
+    }
+
+    private func loadLyrics(for sourceTrack: MusicTrack?, trackID: UUID) {
+        lyricsTask?.cancel()
+        currentLyrics = nil
+        guard let sourceTrack else {
+            lyricsLoading = false
+            return
+        }
+        lyricsLoading = true
+        lyricsTask = Task { [weak self] in
+            let result = await AlohaMusicLyricsLoader().lyrics(for: sourceTrack)
+            guard let self, !Task.isCancelled, self.currentTrack?.id == trackID else { return }
+            self.currentLyrics = result
+            self.lyricsLoading = false
+        }
     }
 
     func togglePlayback() {
