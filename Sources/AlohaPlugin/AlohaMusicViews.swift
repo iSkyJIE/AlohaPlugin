@@ -50,7 +50,7 @@ struct AlohaMusicHomeView: View {
     private var catalogSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("在线音乐").font(.title2.bold())
-            Text("已接入上游四大曲库搜索；在线解析与原版播放器正在继续移植。")
+            Text("选择歌曲即可按订阅音源的频道顺序解析并播放。")
                 .font(.subheadline).foregroundStyle(.secondary)
             searchControls
             searchStatus
@@ -99,16 +99,28 @@ struct AlohaMusicHomeView: View {
         if !catalogSearch.results.isEmpty {
             VStack(spacing: 10) {
                 ForEach(catalogSearch.results, id: \.id) { (track: MusicTrack) in
-                    HStack(spacing: 10) {
-                        Image(systemName: "music.note").frame(width: 34, height: 34)
-                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(track.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                            Text(track.artistLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Button {
+                        playback.playCatalogTrack(track)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "music.note").frame(width: 34, height: 34)
+                                .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(track.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                                Text(track.artistLine).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 4)
+                            if playback.resolvingTrackID == track.id {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Text(MusicPlatform.allCases.first { track.id.hasPrefix($0.rawValue + ":") }?.name ?? "Music")
+                                    .font(.caption2).foregroundStyle(.tertiary)
+                            }
                         }
-                        Spacer(minLength: 4)
-                        Text(MusicPlatform.allCases.first { track.id.hasPrefix($0.rawValue + ":") }?.name ?? "Music").font(.caption2).foregroundStyle(.tertiary)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .disabled(playback.resolvingTrackID != nil)
                 }
             }
         }
