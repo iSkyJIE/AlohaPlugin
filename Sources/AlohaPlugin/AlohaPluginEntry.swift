@@ -15,6 +15,9 @@ public final class AlohaPluginEntry: NSObject, GnoixPluginEntryPoint {
                 makeModule: { module }
             )
         )
+        // Installing/enabling the plugin must also clear any stale disabled-module flag.
+        // The host loader currently verifies registration through sortedModules, which omits disabled IDs.
+        ModuleRegistry.shared.enable(id: AlohaMusicModule.descriptor.id)
         ModuleRegistry.shared.nowPlaying = module
     }
 }
