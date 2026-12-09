@@ -155,7 +155,7 @@ actor AlohaMusicSourceResolver {
     }
 
     private static func bundledData(_ name: String, extension fileExtension: String) -> Data? {
-        guard let url = Bundle(for: AlohaPluginEntry.self).url(forResource: name, withExtension: fileExtension) else {
+        guard let url = Bundle(for: AlohaPluginBundleMarker.self).url(forResource: name, withExtension: fileExtension) else {
             return nil
         }
         return try? Data(contentsOf: url)
@@ -205,6 +205,8 @@ actor AlohaMusicSourceResolver {
         return Source(routes: routes, channels: channels, script: script)
     }
 }
+
+private final class AlohaPluginBundleMarker: NSObject {}
 
 private struct AlohaMusicSourceError: LocalizedError {
     let message: String
