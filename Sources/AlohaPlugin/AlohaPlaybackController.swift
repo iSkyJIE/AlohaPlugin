@@ -11,13 +11,15 @@ struct AlohaTrack: Identifiable, Equatable {
     var artist: String
     var album: String
     var streamURL: URL?
+    var headers: [String: String]
 
-    init(title: String, artist: String = "Unknown Artist", album: String = "", streamURL: URL? = nil) {
+    init(title: String, artist: String = "Unknown Artist", album: String = "", streamURL: URL? = nil, headers: [String: String] = [:]) {
         self.id = UUID()
         self.title = title
         self.artist = artist
         self.album = album
         self.streamURL = streamURL
+        self.headers = headers
     }
 }
 
@@ -35,6 +37,7 @@ final class AlohaPlaybackController: ObservableObject {
     @Published var streamURLText = ""
     @Published var presentsFullPlayer = false
     @Published var errorMessage: String?
+    @Published private(set) var resolvingTrackID: String?
 
     private var player: AVPlayer?
     private var timeObserver: Any?
@@ -75,6 +78,29 @@ final class AlohaPlaybackController: ObservableObject {
         if currentTrack == nil { play(track) }
     }
 
+    func playCatalogTrack(_ sourceTrack: MusicTrack) {
+        guard resolvingTrackID == nil else { return }
+        resolvingTrackID = sourceTrack.id
+        Task {
+            defer { resolvingTrackID = nil }
+            do {
+                let stream = try await AlohaMusicSourceResolver.shared.resolve(sourceTrack)
+                let track = AlohaTrack(
+                    title: sourceTrack.title,
+                    artist: sourceTrack.artistLine,
+                    album: sourceTrack.album ?? "",
+                    streamURL: stream.url,
+                    headers: stream.headers
+                )
+                queue.append(track)
+                refreshRemoteCommandAvailability()
+                play(track)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
     func play(_ track: AlohaTrack) {
         guard let url = track.streamURL else {
             errorMessage = "该曲目尚无可播放地址"
@@ -88,7 +114,8 @@ final class AlohaPlaybackController: ObservableObject {
         duration = 0
         configureAudioSession()
 
-        let item = AVPlayerItem(url: url)
+        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": track.headers])
+        let item = AVPlayerItem(asset: asset)
         let nextPlayer = AVPlayer(playerItem: item)
         player = nextPlayer
         observePlayer(nextPlayer, item: item)
