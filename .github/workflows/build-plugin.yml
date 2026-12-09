@@ -30,39 +30,19 @@ jobs:
         with:
           path: AlohaPlugin
 
+      - name: Checkout upstream turntable model
+        uses: actions/checkout@v4
+        with:
+          repository: jo32/tvbox-silicon
+          ref: ab364b60a1eedafb7d8002178d541f01ec83d8ec
+          path: tvbox-silicon
+
       - name: Checkout Gnoix PluginKit contract
         uses: actions/checkout@v4
         with:
           repository: iSkyJIE/Gnoix
           ref: main
           path: Gnoix
-
-      - name: Inspect configured music script (private runner artifact)
-        run: |
-          mkdir -p "$RUNNER_TEMP/music-source"
-          curl -fsSL --retry 3 "https://bright-harbor.pages.dev/v1/tvbox.json" -o "$RUNNER_TEMP/music-source/tvbox.json"
-          MUSIC_JS="$(python3 -c 'import json; print(json.load(open("'"$RUNNER_TEMP"'/music-source/tvbox.json"))["yingxiaMusic"]["api"])')"
-          curl -fsSL --retry 3 "$MUSIC_JS" -o "$RUNNER_TEMP/music-source/music.js"
-          python3 - "$RUNNER_TEMP/music-source/tvbox.json" "$RUNNER_TEMP/music-source/music.js" <<'PY'
-          import json, pathlib, re, sys
-          config=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          music=config["yingxiaMusic"]
-          print("music script URL:", music.get("api"))
-          print("channels:", [(x.get("id"), x.get("platforms")) for x in music.get("channels", [])])
-          script=pathlib.Path(sys.argv[2]).read_text()
-          print("script bytes:", len(script.encode()))
-          print("script entry points:", sorted(set(re.findall(r"(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(", script)))[:100])
-          print("script exported names:", re.findall(r"exports\\.([A-Za-z_$][\w$]*)\s*=", script)[:100])
-          PY
-          cd "$RUNNER_TEMP"
-          /usr/bin/zip -qry music-source.zip music-source
-      - name: Upload music source inspection
-        uses: actions/upload-artifact@v4
-        with:
-          name: AlohaMusic-source-inspection
-          path: ${{ runner.temp }}/music-source.zip
-          if-no-files-found: error
-          retention-days: 3
 
       - name: Install build tools
         run: |
@@ -114,6 +94,12 @@ jobs:
           KIT="$(find "$RUNNER_TEMP/gnoix-products" -type d -name GnoixPluginKit.framework -print -quit)"
           test -n "$KIT"
           ditto "$KIT" "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/GnoixPluginKit.framework"
+
+      - name: Bundle original SceneKit turntable model
+        run: |
+          mkdir -p AlohaPlugin/Resources
+          cp tvbox-silicon/App/Turntable/turntable.glb AlohaPlugin/Resources/turntable.glb
+          test -s AlohaPlugin/Resources/turntable.glb
 
       - name: Generate AlohaPlugin Xcode project
         working-directory: AlohaPlugin
