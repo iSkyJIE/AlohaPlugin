@@ -256,13 +256,17 @@ extension NeteaseMusicCatalog: MusicLyricsSource {
 /// then fall back to the other supported lyric catalog.
 public struct AlohaMusicLyricsLoader: Sendable {
     private let sources: [any MusicLyricsSource]
+    private let onlineTTML: MusicOnlineTTMLSource
 
-    public init(transport: MusicTransport = URLSessionMusicTransport()) {
+    public init(transport: MusicTransport = URLSessionMusicTransport(),
+                onlineTTMLSettings: MusicOnlineTTMLSettings = MusicOnlineTTMLSettings(enabled: true)) {
         self.sources = [QQMusicCatalog(transport: transport), NeteaseMusicCatalog(transport: transport)]
+        self.onlineTTML = MusicOnlineTTMLSource(settings: onlineTTMLSettings, transport: transport)
     }
 
     public func lyrics(for track: MusicTrack) async -> MusicLyrics? {
         let preferred = MusicPlatform.allCases.first { track.id.hasPrefix($0.rawValue + ":") }
+        if let wordTimed = await onlineTTML.lyrics(for: track, playing: preferred) { return wordTimed }
         let ordered = sources.sorted { $0.platform == preferred && $1.platform != preferred }
         var unsynced: MusicLyrics?
         for source in ordered {
