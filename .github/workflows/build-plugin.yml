@@ -4,7 +4,12 @@ on:
   push:
     branches: [ feature/music-plugin-port ]
     paths:
-      - "Docs/BUILD-PAUSE.md"
+      - ".github/workflows/**"
+      - "project.yml"
+      - "Sources/**"
+      - "Upstream/**"
+      - "Docs/**"
+      - "Podfile*"
   pull_request:
     branches: [ feature/music-plugin-port ]
   workflow_dispatch:
@@ -94,7 +99,12 @@ jobs:
         run: |
           mkdir -p AlohaPlugin/Resources
           cp tvbox-silicon/App/Turntable/turntable.glb AlohaPlugin/Resources/turntable.glb
+          curl -fsSL --retry 3 "https://bright-harbor.pages.dev/v1/tvbox.json" -o AlohaPlugin/Resources/tvbox-music.json
+          MUSIC_JS="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["yingxiaMusic"]["api"])' AlohaPlugin/Resources/tvbox-music.json)"
+          curl -fsSL --retry 3 "$MUSIC_JS" -o AlohaPlugin/Resources/music.js
           test -s AlohaPlugin/Resources/turntable.glb
+          test -s AlohaPlugin/Resources/tvbox-music.json
+          test -s AlohaPlugin/Resources/music.js
 
       - name: Generate AlohaPlugin Xcode project
         working-directory: AlohaPlugin
@@ -116,6 +126,13 @@ jobs:
           test -n "$PRODUCT"
           mkdir -p "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks"
           ditto "$PRODUCT" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/AlohaPlugin.framework"
+          mkdir -p "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/AlohaPlugin.framework/Resources"
+          ditto "$GITHUB_WORKSPACE/AlohaPlugin/Resources/turntable.glb" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/AlohaPlugin.framework/Resources/turntable.glb"
+          ditto "$GITHUB_WORKSPACE/AlohaPlugin/Resources/tvbox-music.json" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/AlohaPlugin.framework/Resources/tvbox-music.json"
+          ditto "$GITHUB_WORKSPACE/AlohaPlugin/Resources/music.js" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/AlohaPlugin.framework/Resources/music.js"
+          test -s "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/AlohaPlugin.framework/Resources/turntable.glb"
+          test -s "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/AlohaPlugin.framework/Resources/tvbox-music.json"
+          test -s "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/AlohaPlugin.framework/Resources/music.js"
           ditto "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/GnoixPluginKit.framework" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/GnoixPluginKit.framework"
           mkdir -p "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/GnoixPluginKit.framework/Frameworks"
           ditto "$GITHUB_WORKSPACE/AlohaPlugin/Frameworks/Kingfisher.framework" "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/Frameworks/GnoixPluginKit.framework/Frameworks/Kingfisher.framework"
@@ -139,6 +156,9 @@ jobs:
         run: |
           unzip -l AlohaPlugin.gnoixplugin.zip
           test -s AlohaPlugin.gnoixplugin.zip
+          unzip -Z1 AlohaPlugin.gnoixplugin.zip | grep -q 'AlohaPlugin.framework/Resources/turntable.glb'
+          unzip -Z1 AlohaPlugin.gnoixplugin.zip | grep -q 'AlohaPlugin.framework/Resources/tvbox-music.json'
+          unzip -Z1 AlohaPlugin.gnoixplugin.zip | grep -q 'AlohaPlugin.framework/Resources/music.js'
           plutil -lint "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/manifest.json" || python3 -m json.tool "$RUNNER_TEMP/package/AlohaPlugin.gnoixplugin/manifest.json" >/dev/null
 
       - name: Upload installable plugin package
