@@ -4,12 +4,7 @@ on:
   push:
     branches: [ feature/music-plugin-port ]
     paths:
-      - ".github/workflows/**"
-      - "project.yml"
-      - "Sources/**"
-      - "Upstream/**"
-      - "Docs/**"
-      - "Podfile*"
+      - "Docs/BUILD-PAUSE.md"
   pull_request:
     branches: [ feature/music-plugin-port ]
   workflow_dispatch:
