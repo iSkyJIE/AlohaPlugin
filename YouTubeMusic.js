@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
  * @description YouTube Music search, charts and direct audio stream resolver.
- * @version 1.0.3
+ * @version 1.0.4
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -239,14 +239,25 @@ async function ytmApi(endpoint, payload) {
   }
 }
 
-async function ytmSearch(query, type) {
+async function ytmSearch(query, type, unfiltered) {
   var payload = { query: query };
-  var filter = ytmSearchFilter(type);
+  var filter = !unfiltered ? ytmSearchFilter(type) : "";
   if (filter) payload.params = filter;
   var data = await ytmApi("search", payload);
   return ytmRenderers(data).map(function (item) {
     return type === "song" ? ytmSong(item) : ytmCollection(item, type || "playlist");
   }).filter(Boolean);
+}
+
+async function ytmSearchSongs(query) {
+  // Music's WEB_REMIX filter has changed occasionally. Retry without params,
+  // then with a broader phrase, instead of silently returning an empty shelf.
+  var songs = await ytmSearch(query, "song", false);
+  if (!songs.length) songs = await ytmSearch(query, "song", true);
+  if (!songs.length && query !== "popular songs") {
+    songs = await ytmSearch("popular songs", "song", true);
+  }
+  return songs;
 }
 
 async function getConfig() {
@@ -275,13 +286,14 @@ async function getSongs(ext) {
   var nested = args.ext && typeof args.ext === "object" ? args.ext : {};
   var query = args.query || nested.query || "";
   if (query) {
-    var songs = await ytmSearch(query, "song");
+    var songs = await ytmSearchSongs(query);
     return jsonify({ list: songs });
   }
   var browseId = args.browseId || nested.browseId;
   if (!browseId) return jsonify({ list: [] });
   var data = await ytmApi("browse", { browseId: browseId });
-  return jsonify({ list: ytmRenderers(data).map(ytmSong).filter(Boolean) });
+  var tracks = ytmRenderers(data).map(ytmSong).filter(Boolean);
+  return jsonify({ list: tracks });
 }
 
 async function getPlaylists(ext) {
