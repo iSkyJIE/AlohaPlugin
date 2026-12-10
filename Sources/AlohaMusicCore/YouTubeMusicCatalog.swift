@@ -111,9 +111,7 @@ private actor YouTubeMusicSession {
             "Referer": "https://www.youtube.com/",
             "User-Agent": Self.webUA
         ])
-        let response = try await MusicHTTP.withTimeout(15) {
-            try await self.transport.send(request, limit: 2_000_000)
-        }
+        let response = try await transport.send(request, limit: 2_000_000)
         guard (200..<300).contains(response.status) else {
             throw MusicProviderError.invalidResponse("YouTube bootstrap HTTP \(response.status)")
         }
@@ -195,8 +193,7 @@ private actor YouTubeMusicSession {
         let data = try await MusicHTTP.json(transport, request, timeout: 20)
         let status = data["playabilityStatus"]?["status"]?.string ?? "unknown"
         guard status == "OK" else {
-            let reason = data["playabilityStatus"]?["reason"]?.string ?? status
-            throw MusicProviderError.noResource
+            throw MusicProviderError.invalidResponse("YouTube player unavailable: " + status)
         }
         let formats = data["streamingData"]?["adaptiveFormats"]?.array ?? []
         let audio = formats.compactMap { format -> (JSONValue, URL, Int)? in
