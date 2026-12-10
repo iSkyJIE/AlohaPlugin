@@ -1,0 +1,291 @@
+/*!
+ * @name YouTube Music
+ * @description YouTube Music search, charts and direct audio stream resolver.
+ * @version 1.0.0
+ * @author Aloha
+ *
+ * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
+ * This script only returns direct audio URLs supplied by YouTube's player API.
+ * It does not fabricate URLs or attempt to bypass signature challenges.
+ */
+
+const YTM_ORIGIN = "https://music.youtube.com";
+const YTM_CLIENT_NAME = "WEB_REMIX";
+
+function ytmText(value) {
+  if (value == null) return "";
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map(ytmText).join("");
+  if (typeof value === "object") {
+    if (value.simpleText) return value.simpleText;
+    if (Array.isArray(value.runs)) return value.runs.map(function (x) { return x.text || ""; }).join("");
+  }
+  return "";
+}
+
+function ytmWalk(value, predicate, out) {
+  out = out || [];
+  if (!value || typeof value !== "object") return out;
+  if (predicate(value)) out.push(value);
+  if (Array.isArray(value)) {
+    value.forEach(function (item) { ytmWalk(item, predicate, out); });
+  } else {
+    Object.keys(value).forEach(function (key) { ytmWalk(value[key], predicate, out); });
+  }
+  return out;
+}
+
+function ytmFirst(value, predicate) {
+  var found = ytmWalk(value, predicate, []);
+  return found.length ? found[0] : null;
+}
+
+function ytmThumbnail(item) {
+  var nodes = ytmWalk(item, function (x) {
+    return x && x.thumbnails && Array.isArray(x.thumbnails);
+  }, []);
+  if (!nodes.length || !nodes[0].thumbnails.length) return "";
+  var list = nodes[0].thumbnails;
+  return list[list.length - 1].url || "";
+}
+
+function ytmDuration(item) {
+  var matches = ytmWalk(item, function (x) {
+    return x && typeof x.text === "string" && /^\d{1,2}:\d{2}(:\d{2})?$/.test(x.text);
+  }, []);
+  return matches.length ? matches[matches.length - 1].text : "";
+}
+
+function ytmVideoId(item) {
+  var node = ytmFirst(item, function (x) {
+    return x && x.watchEndpoint && x.watchEndpoint.videoId;
+  });
+  if (node) return node.watchEndpoint.videoId;
+  node = ytmFirst(item, function (x) {
+    return x && x.playlistItemData && x.playlistItemData.videoId;
+  });
+  return node ? node.playlistItemData.videoId : "";
+}
+
+function ytmBrowseId(item) {
+  var node = ytmFirst(item, function (x) {
+    return x && x.browseEndpoint && x.browseEndpoint.browseId;
+  });
+  return node ? node.browseEndpoint.browseId : "";
+}
+
+function ytmRenderers(data) {
+  return ytmWalk(data, function (x) {
+    return x && (x.musicResponsiveListItemRenderer || x.musicTwoRowItemRenderer);
+  }, []).map(function (x) {
+    return x.musicResponsiveListItemRenderer || x.musicTwoRowItemRenderer;
+  });
+}
+
+function ytmTitle(item) {
+  var node = ytmFirst(item, function (x) {
+    return x && x.title && (x.title.runs || x.title.simpleText);
+  });
+  return node ? ytmText(node.title) : "";
+}
+
+function ytmArtist(item) {
+  var columns = item && item.flexColumns;
+  if (Array.isArray(columns)) {
+    var values = columns.map(function (column) {
+      var renderer = column.musicResponsiveListItemFlexColumnRenderer;
+      return renderer ? ytmText(renderer.text) : "";
+    }).filter(Boolean);
+    if (values.length > 1) return values.slice(1, 3).join(" · ");
+  }
+  var texts = ytmWalk(item, function (x) {
+    return x && typeof x.text === "string";
+  }, []).map(function (x) { return x.text; }).filter(Boolean);
+  return texts.length > 1 ? texts.slice(1, 3).join(" · ") : "";
+}
+
+function ytmSong(item) {
+  var name = ytmTitle(item);
+  var videoId = ytmVideoId(item);
+  if (!name || !videoId) return null;
+  var durationText = ytmDuration(item);
+  var durationParts = durationText ? durationText.split(":").map(Number) : [];
+  var duration = 0;
+  if (durationParts.length === 2) duration = durationParts[0] * 60 + durationParts[1];
+  if (durationParts.length === 3) duration = durationParts[0] * 3600 + durationParts[1] * 60 + durationParts[2];
+  return {
+    id: videoId,
+    name: name,
+    title: name,
+    artist: { name: ytmArtist(item) },
+    duration: duration,
+    cover: ytmThumbnail(item),
+    ext: { videoId: videoId }
+  };
+}
+
+function ytmCollection(item, kind) {
+  var name = ytmTitle(item);
+  var browseId = ytmBrowseId(item);
+  if (!name || !browseId) return null;
+  return {
+    id: browseId,
+    name: name,
+    title: name,
+    cover: ytmThumbnail(item),
+    desc: "YouTube Music",
+    ext: { browseId: browseId, kind: kind }
+  };
+}
+
+function ytmSearchFilter(type) {
+  if (type === "song") return "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D";
+  if (type === "album") return "EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D";
+  if (type === "artist") return "EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D";
+  if (type === "playlist") return "EgWKAQIoAWoKEAkQChAFEAMQBA%3D%3D";
+  return "";
+}
+
+function ytmResponseText(response) {
+  if (!response) return "";
+  if (typeof response === "string") return response;
+  if (typeof response.data === "string") return response.data;
+  if (typeof response.body === "string") return response.body;
+  return "";
+}
+
+async function ytmBootstrap() {
+  var cached = $cache.get("ytm.bootstrap");
+  if (cached && cached.key && cached.clientVersion) return cached;
+
+  var response = await $fetch.get(YTM_ORIGIN + "/", {
+    headers: { "User-Agent": "Mozilla/5.0" }
+  });
+  var html = ytmResponseText(response);
+  var keyMatch = html.match(/"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"/);
+  var versionMatch = html.match(/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/);
+  var stsMatch = html.match(/"signatureTimestamp"\s*:\s*(\d+)/);
+  var result = {
+    key: keyMatch ? keyMatch[1] : "",
+    clientVersion: versionMatch ? versionMatch[1] : "",
+    signatureTimestamp: stsMatch ? Number(stsMatch[1]) : 0
+  };
+  if (!result.key || !result.clientVersion) {
+    throw new Error("YouTube Music 初始化失败：无法读取 Innertube API 参数。");
+  }
+  $cache.set("ytm.bootstrap", result);
+  return result;
+}
+
+async function ytmApi(endpoint, payload) {
+  var boot = await ytmBootstrap();
+  var body = {
+    context: {
+      client: {
+        clientName: YTM_CLIENT_NAME,
+        clientVersion: boot.clientVersion,
+        hl: "en",
+        gl: "US"
+      }
+    }
+  };
+  Object.keys(payload || {}).forEach(function (key) { body[key] = payload[key]; });
+
+  var response = await $fetch.post(
+    YTM_ORIGIN + "/youtubei/v1/" + endpoint + "?key=" + encodeURIComponent(boot.key),
+    body,
+    { headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0" } }
+  );
+  var text = ytmResponseText(response);
+  if (!text) throw new Error("YouTube Music API 返回空响应。");
+  try {
+    return JSON.parse(text);
+  } catch (_) {
+    throw new Error("YouTube Music API 返回了无法解析的数据。");
+  }
+}
+
+async function ytmSearch(query, type) {
+  var payload = { query: query };
+  var filter = ytmSearchFilter(type);
+  if (filter) payload.params = filter;
+  var data = await ytmApi("search", payload);
+  return ytmRenderers(data).map(function (item) {
+    return type === "song" ? ytmSong(item) : ytmCollection(item, type || "playlist");
+  }).filter(Boolean);
+}
+
+async function getConfig() {
+  return jsonify({
+    ver: 1,
+    name: "YouTube Music",
+    tabLibrary: {
+      name: "YouTube Music",
+      groups: [
+        { name: "全球热门歌曲", type: "song", ui: 1, ext: { browseId: "FEmusic_charts" } }
+      ]
+    }
+  });
+}
+
+async function search(ext) {
+  var args = argsify(ext);
+  var query = args.text || args.query || args.keyword || "";
+  var type = args.type || "song";
+  if (!query) return jsonify({ list: [] });
+  return jsonify({ list: await ytmSearch(query, type) });
+}
+
+async function getSongs(ext) {
+  var args = argsify(ext);
+  var browseId = args.browseId || (args.ext && args.ext.browseId) || "FEmusic_charts";
+  var data = await ytmApi("browse", { browseId: browseId });
+  return jsonify({ list: ytmRenderers(data).map(ytmSong).filter(Boolean) });
+}
+
+async function getPlaylists(ext) {
+  var args = argsify(ext);
+  return jsonify({ list: await ytmSearch(args.text || args.query || "", "playlist") });
+}
+
+async function getAlbums(ext) {
+  var args = argsify(ext);
+  return jsonify({ list: await ytmSearch(args.text || args.query || "", "album") });
+}
+
+async function getArtists(ext) {
+  var args = argsify(ext);
+  return jsonify({ list: await ytmSearch(args.text || args.query || "", "artist") });
+}
+
+async function getSongInfo(ext) {
+  var args = argsify(ext);
+  var videoId = args.videoId || args.id;
+  if (!videoId) throw new Error("缺少歌曲 videoId。");
+
+  var data = await ytmApi("player", {
+    videoId: videoId,
+    contentCheckOk: true,
+    racyCheckOk: true
+  });
+  var formats = data && data.streamingData && data.streamingData.adaptiveFormats || [];
+  var audio = formats.filter(function (format) {
+    return format && format.url && /^https?:\/\//i.test(format.url) &&
+      format.mimeType && /^audio\//i.test(format.mimeType);
+  }).sort(function (a, b) {
+    return (b.bitrate || 0) - (a.bitrate || 0);
+  });
+
+  if (!audio.length) {
+    throw new Error("YouTube Music 当前未返回可直接播放的音频 URL；此版本不会伪造地址或绕过签名挑战。");
+  }
+
+  return jsonify({
+    urls: [audio[0].url],
+    headers: [{
+      "User-Agent": "Mozilla/5.0",
+      "Origin": YTM_ORIGIN,
+      "Referer": YTM_ORIGIN + "/"
+    }]
+  });
+}
