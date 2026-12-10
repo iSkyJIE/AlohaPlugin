@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
  * @description YouTube Music search, charts and direct audio stream resolver.
- * @version 1.0.5
+ * @version 1.0.6
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -11,6 +11,9 @@
 
 const YTM_ORIGIN = "https://music.youtube.com";
 const YTM_CLIENT_NAME = "WEB_REMIX";
+var YTM_LAST_API_STATUS = 0;
+var YTM_LAST_API_ENDPOINT = "";
+var YTM_LAST_RENDERER_COUNT = 0;
 
 function ytmText(value) {
   if (value == null) return "";
@@ -196,6 +199,10 @@ async function ytmBootstrap() {
     headers: { "User-Agent": "Mozilla/5.0" }
   });
   var html = ytmResponseText(response);
+  var status = Number(response && (response.statusCode || response.status) || 0);
+  if (status && (status < 200 || status >= 300)) {
+    throw new Error("YouTube Music 首页请求失败（HTTP " + status + "）。");
+  }
   var keyMatch = html.match(/"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"/);
   var versionMatch = html.match(/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/);
   var stsMatch = html.match(/"signatureTimestamp"\s*:\s*(\d+)/);
@@ -231,12 +238,24 @@ async function ytmApi(endpoint, payload) {
     { headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0" } }
   );
   var text = ytmResponseText(response);
-  if (!text) throw new Error("YouTube Music API 返回空响应。");
+  var status = Number(response && (response.statusCode || response.status) || 0);
+  YTM_LAST_API_STATUS = status;
+  YTM_LAST_API_ENDPOINT = endpoint;
+  if (!text) throw new Error("YouTube Music " + endpoint + " 返回空响应（HTTP " + (status || "未知") + "）。");
+  var parsed;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch (_) {
-    throw new Error("YouTube Music API 返回了无法解析的数据。");
+    throw new Error("YouTube Music " + endpoint + " 返回非 JSON 数据（HTTP " + (status || "未知") + "）。");
   }
+  if (status && (status < 200 || status >= 300)) {
+    var apiMessage = parsed && parsed.error && parsed.error.message;
+    throw new Error("YouTube Music " + endpoint + " 请求失败（HTTP " + status + "）" + (apiMessage ? "：" + String(apiMessage).slice(0, 160) : "。"));
+  }
+  if (parsed && parsed.error) {
+    throw new Error("YouTube Music " + endpoint + " API 错误：" + String(parsed.error.message || "未知错误").slice(0, 160));
+  }
+  return parsed;
 }
 
 async function ytmSearch(query, type, unfiltered) {
@@ -244,7 +263,9 @@ async function ytmSearch(query, type, unfiltered) {
   var filter = !unfiltered ? ytmSearchFilter(type) : "";
   if (filter) payload.params = filter;
   var data = await ytmApi("search", payload);
-  return ytmRenderers(data).map(function (item) {
+  var renderers = ytmRenderers(data);
+  YTM_LAST_RENDERER_COUNT = renderers.length;
+  return renderers.map(function (item) {
     return type === "song" ? ytmSong(item) : ytmCollection(item, type || "playlist");
   }).filter(Boolean);
 }
@@ -256,6 +277,11 @@ async function ytmSearchSongs(query) {
   if (!songs.length) songs = await ytmSearch(query, "song", true);
   if (!songs.length && query !== "popular songs") {
     songs = await ytmSearch("popular songs", "song", true);
+  }
+  if (!songs.length) {
+    throw new Error("YouTube Music 没有解析到歌曲；最近请求=" + (YTM_LAST_API_ENDPOINT || "search") +
+      "，HTTP=" + (YTM_LAST_API_STATUS || "未知") + "，识别到的结果行=" + YTM_LAST_RENDERER_COUNT +
+      "。这表示搜索响应结构或访问权限与当前解析器不匹配。");
   }
   return songs;
 }
