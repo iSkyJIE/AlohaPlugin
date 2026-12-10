@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
  * @description YouTube Music search, charts and direct audio stream resolver.
- * @version 1.0.9
+ * @version 1.1.0
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -242,32 +242,44 @@ async function ytmApi(endpoint, payload) {
   return parsed;
 }
 
-async function ytmPlayerWithClient(videoId, clientName, clientVersion, clientId, userAgent) {
+async function ytmPlayerWithClient(videoId, client) {
   var boot = await ytmBootstrap();
-  var body = { context: { client: {
-    clientName: clientName, clientVersion: clientVersion, hl: "en", gl: "US",
-    androidSdkVersion: 35, osName: "Android", osVersion: "15"
-  } }, videoId: videoId, contentCheckOk: true, racyCheckOk: true };
+  var clientContext = {
+    clientName: client.name,
+    clientVersion: client.version,
+    hl: "en",
+    gl: "US"
+  };
+  if (client.osName) clientContext.osName = client.osName;
+  if (client.osVersion) clientContext.osVersion = client.osVersion;
+  if (client.androidSdkVersion) clientContext.androidSdkVersion = client.androidSdkVersion;
+  var body = {
+    context: { client: clientContext },
+    videoId: videoId,
+    contentCheckOk: true,
+    racyCheckOk: true
+  };
   var response = await $fetch.post(
     "https://www.youtube.com/youtubei/v1/player?key=" + encodeURIComponent(boot.key) + "&prettyPrint=false",
     body,
     { headers: {
-      "Content-Type": "application/json", "User-Agent": userAgent,
-      "Origin": "https://www.youtube.com", "Referer": "https://www.youtube.com/",
-      "X-YouTube-Client-Name": String(clientId), "X-YouTube-Client-Version": clientVersion
+      "Content-Type": "application/json",
+      "User-Agent": client.ua,
+      "Origin": "https://www.youtube.com",
+      "Referer": "https://www.youtube.com/",
+      "X-YouTube-Client-Name": String(client.id),
+      "X-YouTube-Client-Version": client.version
     } }
   );
   var responseText = ytmResponseText(response);
   var status = Number(response && (response.statusCode || response.status) || 0);
-  YTM_LAST_API_STATUS = status;
-  YTM_LAST_API_ENDPOINT = "player/" + clientName;
-  if (!responseText) throw new Error(clientName + " player 返回空响应（HTTP " + (status || "未知") + "）。");
+  if (!responseText) throw new Error(client.name + " player 返回空响应（HTTP " + (status || "未知") + "）。");
   var data;
   try { data = JSON.parse(responseText); }
-  catch (_) { throw new Error(clientName + " player 返回非 JSON 数据（HTTP " + (status || "未知") + "）。"); }
+  catch (_) { throw new Error(client.name + " player 返回非 JSON 数据（HTTP " + (status || "未知") + "）。"); }
   if (status && (status < 200 || status >= 300)) {
     var message = data && data.error && data.error.message;
-    throw new Error(clientName + " player 请求失败（HTTP " + status + "）" + (message ? "：" + String(message).slice(0, 120) : "。"));
+    throw new Error(client.name + " player 请求失败（HTTP " + status + "）" + (message ? "：" + String(message).slice(0, 120) : "。"));
   }
   return data;
 }
@@ -399,42 +411,85 @@ async function getSongInfo(ext) {
   var args = argsify(ext);
   var videoId = args.videoId || args.id;
   if (!videoId) throw new Error("缺少歌曲 videoId。");
+
+  // Try several official YouTube player clients. Different tracks are exposed
+  // to different clients; none of these requests uses an LX Music source.
   var clients = [
-    { name: "ANDROID", version: "21.02.35", id: 3,
-      ua: "com.google.android.youtube/21.02.35 (Linux; U; Android 15) gzip" },
     { name: "ANDROID_VR", version: "1.65.10", id: 28,
-      ua: "com.google.android.apps.youtube.vr/1.65.10 (Linux; U; Android 15; en_US) gzip" }
+      ua: "com.google.android.apps.youtube.vr/1.65.10 (Linux; U; Android 15; en_US) gzip",
+      osName: "Android", osVersion: "15", androidSdkVersion: 35 },
+    { name: "ANDROID", version: "21.02.35", id: 3,
+      ua: "com.google.android.youtube/21.02.35 (Linux; U; Android 15) gzip",
+      osName: "Android", osVersion: "15", androidSdkVersion: 35 },
+    { name: "IOS", version: "21.02.3", id: 5,
+      ua: "com.google.ios.youtube/21.02.3 (iPhone16,2; U; CPU iOS 18_0 like Mac OS X)",
+      osName: "iPhone", osVersion: "18.0" },
+    { name: "ANDROID_MUSIC", version: "8.10.52", id: 21,
+      ua: "com.google.android.apps.youtube.music/8.10.52 (Linux; U; Android 15) gzip",
+      osName: "Android", osVersion: "15", androidSdkVersion: 35 }
   ];
-  var failures = [];
-  for (var i = 0; i < clients.length; i++) {
+
+  var requests = await Promise.all(clients.map(async function (client) {
     try {
-      var data = await ytmPlayerWithClient(videoId, clients[i].name, clients[i].version, clients[i].id, clients[i].ua);
+      var data = await ytmPlayerWithClient(videoId, client);
       var playability = data && data.playabilityStatus || {};
       if (playability.status && playability.status !== "OK") {
-        failures.push(clients[i].name + ": " + playability.status +
-          (playability.reason ? " (" + String(playability.reason).slice(0, 90) + ")" : ""));
-        continue;
+        return { client: client, error: playability.status +
+          (playability.reason ? " (" + String(playability.reason).slice(0, 90) + ")" : "") };
       }
-      var formats = data && data.streamingData && data.streamingData.adaptiveFormats || [];
+      var streaming = data && data.streamingData || {};
+      var formats = (streaming.adaptiveFormats || []).concat(streaming.formats || []);
       var audio = formats.filter(function (format) {
         return format && format.url && /^https?:\/\//i.test(format.url) &&
-          format.mimeType && /^audio\//i.test(format.mimeType) && !/audio\/webm/i.test(format.mimeType);
+          format.mimeType && /^audio\//i.test(format.mimeType);
       }).sort(function (a, b) {
         var aMp4 = /^audio\/mp4/i.test(a.mimeType || "") ? 1 : 0;
         var bMp4 = /^audio\/mp4/i.test(b.mimeType || "") ? 1 : 0;
         if (aMp4 !== bMp4) return bMp4 - aMp4;
         return (b.bitrate || 0) - (a.bitrate || 0);
       });
-      if (audio.length) {
-        return jsonify({ urls: [audio[0].url], headers: [{
-          "User-Agent": clients[i].ua,
-          "Origin": "https://www.youtube.com", "Referer": "https://www.youtube.com/"
-        }] });
-      }
-      failures.push(clients[i].name + ": 没有可直接播放的 AAC/MP4 音频 URL（adaptiveFormats=" + formats.length + "）");
+      if (audio.length) return { client: client, format: audio[0] };
+      return { client: client, hls: streaming.hlsManifestUrl || "", count: formats.length,
+        error: "没有直接音频 URL（formats=" + formats.length + "）" };
     } catch (error) {
-      failures.push(clients[i].name + ": " + String(error && error.message || error).slice(0, 110));
+      return { client: client, error: String(error && error.message || error).slice(0, 110) };
+    }
+  }));
+
+  // Prefer a direct audio URL; these are short-lived and should be played promptly.
+  for (var i = 0; i < requests.length; i++) {
+    var result = requests[i];
+    if (result.format) {
+      YTM_LAST_API_ENDPOINT = "player/" + result.client.name;
+      return jsonify({
+        urls: [result.format.url],
+        headers: [{
+          "User-Agent": result.client.ua,
+          "Origin": "https://www.youtube.com",
+          "Referer": "https://www.youtube.com/"
+        }]
+      });
     }
   }
-  throw new Error("YouTube Music 无法解析播放地址：" + failures.join("；"));
+
+  // iOS may return a ready-to-use HLS manifest even when it does not expose a
+  // standalone adaptive audio URL. The host's native media player can consume it.
+  for (var j = 0; j < requests.length; j++) {
+    if (requests[j].hls) {
+      YTM_LAST_API_ENDPOINT = "player/" + requests[j].client.name + "/hls";
+      return jsonify({
+        urls: [requests[j].hls],
+        headers: [{
+          "User-Agent": requests[j].client.ua,
+          "Origin": "https://www.youtube.com",
+          "Referer": "https://www.youtube.com/"
+        }]
+      });
+    }
+  }
+
+  var failures = requests.map(function (item) {
+    return item.client.name + ": " + (item.error || "无可用流");
+  });
+  throw new Error("YouTube Music 无法直接取得此歌曲的播放流（未使用第三方音源）：" + failures.join("；"));
 }
