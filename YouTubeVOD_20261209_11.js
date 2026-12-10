@@ -422,7 +422,8 @@ async function search(wd, quick, pg) {
   const kind = query.indexOf("channel:") === 0 ? "channel" : (query.indexOf("playlist:") === 0 ? "playlist" : "video");
   const term = kind === "video" ? query : query.slice(kind.length + 1);
   let data;
-  const searchScope = "search:" + kind + ":" + term;\n  const saved = page > 1 ? local.get("youtube-vod", searchScope + ":" + page) : "";
+  const searchScope = "search:" + kind + ":" + term;
+  const saved = page > 1 ? local.get("youtube-vod", searchScope + ":" + page) : "";
   const params = kind === "channel" ? "EgIQAg==" : (kind === "playlist" ? "EgIQAw==" : "");
   if (saved) {
     try { const state = JSON.parse(saved); data = ytApi("search", { continuation: state.token }); } catch (_) { data = ytApi("search", { query: term, ...(params ? { params: params } : {}) }); }
