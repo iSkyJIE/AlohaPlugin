@@ -23,6 +23,13 @@ public struct YouTubeMusicCatalog: MusicCatalogSource, MusicCollectionSource {
         guard collection.platform == .youtube, collection.kind == .playlist else { return [] }
         return try await session.playlistTracks(collection.collectionID, limit: MusicCollections.trackLimit)
     }
+
+    /// Resolves a YouTube video ID directly to an audio-only adaptive stream.
+    public static func resolveAudio(videoID: String) async throws -> ResolvedMusicStream {
+        try await sharedSession.resolveAudio(videoID: videoID)
+    }
+
+    private static let sharedSession = YouTubeMusicSession(transport: URLSessionMusicTransport())
 }
 
 private actor YouTubeMusicSession {
@@ -101,7 +108,8 @@ private actor YouTubeMusicSession {
         let url = URL(string: "https://www.youtube.com/")!
         let request = MusicHTTP.request(url, timeout: 15, headers: [
             "Accept-Language": "en-US,en;q=0.9",
-            "Referer": "https://www.youtube.com/"
+            "Referer": "https://www.youtube.com/",
+            "User-Agent": Self.webUA
         ])
         let response = try await MusicHTTP.withTimeout(15) {
             try await self.transport.send(request, limit: 2_000_000)
@@ -123,14 +131,14 @@ private actor YouTubeMusicSession {
             "clientName": "WEB", "clientVersion": clientVersion, "hl": "en", "gl": "US"
         ]
         if let visitorData { client["visitorData"] = visitorData }
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "context": [
                 "request": ["internalExperimentFlags": [], "useSsl": true],
                 "client": client,
                 "user": ["lockedSafetyMode": false]
-            ],
-            "query": payload["query"] as Any? ?? NSNull()
-        ].merging(payload) { _, new in new }
+            ]
+        ]
+        payload.forEach { body[$0.key] = $0.value }
         let url = URL(string: Self.api + endpoint + "?key=" + apiKey + "&prettyPrint=false")!
         var request = MusicHTTP.request(url, timeout: 20, headers: [
             "Content-Type": "application/json",
@@ -138,11 +146,75 @@ private actor YouTubeMusicSession {
             "Referer": "https://www.youtube.com/",
             "X-YouTube-Client-Name": "1",
             "X-YouTube-Client-Version": clientVersion,
-            "Accept-Language": "en-US,en;q=0.9"
+            "Accept-Language": "en-US,en;q=0.9",
+            "User-Agent": Self.webUA
         ])
         request.httpMethod = "POST"
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         return try await MusicHTTP.json(transport, request, timeout: 20)
+    }
+
+
+    func resolveAudio(videoID: String) async throws -> ResolvedMusicStream {
+        guard videoID.range(of: #"^[A-Za-z0-9_-]{11}$"#, options: .regularExpression) != nil else {
+            throw MusicProviderError.invalidResponse("Invalid YouTube video ID")
+        }
+        try await bootstrap()
+        guard let visitorData, !visitorData.isEmpty else {
+            throw MusicProviderError.invalidResponse("YouTube bootstrap did not provide visitorData")
+        }
+        let version = "1.02"
+        let client: [String: Any] = [
+            "clientName": "VISIONOS", "clientVersion": version,
+            "deviceMake": "Apple", "deviceModel": "RealityDevice17,1",
+            "userAgent": Self.visionUA, "osName": "visionOS", "osVersion": "26.5.23O471",
+            "hl": "en", "timeZone": "UTC", "utcOffsetMinutes": 0, "visitorData": visitorData
+        ]
+        let body: [String: Any] = [
+            "context": ["client": client],
+            "videoId": videoID,
+            "playbackContext": ["contentPlaybackContext": [
+                "vis": 0, "splay": false, "autoCaptionsDefaultOn": false,
+                "autonavState": "STATE_NONE", "html5Preference": "HTML5_PREF_WANTS", "lact": 0
+            ]],
+            "racyCheckOk": false, "contentCheckOk": false
+        ]
+        let url = URL(string: Self.api + "player?key=" + apiKey + "&prettyPrint=false")!
+        var request = MusicHTTP.request(url, timeout: 20, headers: [
+            "Content-Type": "application/json",
+            "X-YouTube-Client-Name": "101",
+            "X-YouTube-Client-Version": version,
+            "X-Goog-Visitor-Id": visitorData,
+            "Origin": "https://www.youtube.com",
+            "Referer": "https://www.youtube.com/",
+            "User-Agent": Self.visionUA,
+            "Accept-Language": "en-US,en;q=0.9"
+        ])
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let data = try await MusicHTTP.json(transport, request, timeout: 20)
+        let status = data["playabilityStatus"]?["status"]?.string ?? "unknown"
+        guard status == "OK" else {
+            let reason = data["playabilityStatus"]?["reason"]?.string ?? status
+            throw MusicProviderError.noResource
+        }
+        let formats = data["streamingData"]?["adaptiveFormats"]?.array ?? []
+        let audio = formats.compactMap { format -> (JSONValue, URL, Int)? in
+            let mime = format["mimeType"]?.string ?? ""
+            guard mime.hasPrefix("audio/"),
+                  let address = format["url"]?.string,
+                  let streamURL = URL(string: address),
+                  ["http", "https"].contains(streamURL.scheme?.lowercased() ?? "") else { return nil }
+            return (format, streamURL, format["bitrate"]?.int ?? 0)
+        }.sorted { $0.2 > $1.2 }
+        guard let selected = audio.first else {
+            throw MusicProviderError.noResource
+        }
+        return ResolvedMusicStream(
+            url: selected.1,
+            headers: ["User-Agent": Self.visionUA, "Referer": "https://www.youtube.com/"],
+            upstream: "YouTube"
+        )
     }
 
     private static func capture(_ pattern: String, in text: String) -> String? {
@@ -195,7 +267,8 @@ private actor YouTubeMusicSession {
                 }
             }
         }
-        return candidates.max(by: { $0.0 < $1.0 })?.1.flatMap(URL.init(string:))
+        guard let address = candidates.max(by: { $0.0 < $1.0 })?.1 else { return nil }
+        return URL(string: address)
     }
 
     private static func seconds(_ value: String) -> Double? {
@@ -224,7 +297,9 @@ private actor YouTubeMusicSession {
             let metadata = raw["metadata"]?["lockupMetadataViewModel"]
             let title = text(raw["title"]).isEmpty ? text(metadata?["title"]).isEmpty ? text(raw["headline"]) : text(metadata?["title"]) : text(raw["title"])
             guard !title.isEmpty else { return }
-            let owner = text(raw["ownerText"]).isEmpty ? text(raw["shortBylineText"]).isEmpty ? text(raw["longBylineText"]) : text(raw["shortBylineText"]) : text(raw["ownerText"])
+            let metadataRows = metadata?["metadata"]?["contentMetadataViewModel"]?["metadataRows"]?.array ?? []
+            let metadataOwner = metadataRows.first?["metadataParts"]?.array?.first?["text"]
+            let owner = text(raw["ownerText"]).isEmpty ? (text(raw["shortBylineText"]).isEmpty ? (text(raw["longBylineText"]).isEmpty ? text(metadataOwner) : text(raw["longBylineText"])) : text(raw["shortBylineText"])) : text(raw["ownerText"])
             let duration = seconds(text(raw["lengthText"]))
             let image = thumbnails(.object(raw))
             let artwork = image ?? URL(string: "https://i.ytimg.com/vi/\(videoID)/hqdefault.jpg")
