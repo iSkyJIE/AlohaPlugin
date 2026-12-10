@@ -147,6 +147,28 @@ function ytVideoList(data) {
   return list;
 }
 
+function ytCollectionList(data, kind) {
+  const nodes = ytWalk(data, function (x) {
+    return x && (kind === "channel" ? x.channelRenderer : x.playlistRenderer);
+  }, []);
+  const seen = {};
+  return nodes.map(function (node) {
+    const item = kind === "channel" ? node.channelRenderer : node.playlistRenderer;
+    const id = kind === "channel" ? item.channelId : item.playlistId;
+    if (!id || seen[id]) return null;
+    seen[id] = true;
+    const title = ytText(item.title) || (kind === "channel" ? "YouTube channel" : "YouTube playlist");
+    return {
+      vod_id: kind + ":" + id,
+      vod_name: title,
+      vod_pic: ytThumb(item, ""),
+      vod_remarks: kind === "channel" ? ytText(item.videoCountText) : ytText(item.videoCountShortText),
+      vod_actor: ytText(item.shortBylineText),
+      vod_content: kind === "channel" ? ytText(item.subscriberCountText) : ""
+    };
+  }).filter(Boolean);
+}
+
 function ytPage(data, page, list, scope, endpoint) {
   const continuation = ytFirst(data, function (x) {
     return x && x.continuationItemRenderer && x.continuationItemRenderer.continuationEndpoint &&
@@ -224,16 +246,37 @@ async function search(wd, quick, pg) {
   const query = String(wd || "").trim();
   if (!query) return JSON.stringify({ list: [] });
   const page = Math.max(1, Number(pg || 1));
+  const kind = query.indexOf("channel:") === 0 ? "channel" : (query.indexOf("playlist:") === 0 ? "playlist" : "video");
+  const term = kind === "video" ? query : query.slice(kind.length + 1);
   let data;
   const saved = page > 1 ? local.get("youtube-vod", "search:" + page) : "";
+  const params = kind === "channel" ? "EgIQAg==" : (kind === "playlist" ? "EgIQAw==" : "");
   if (saved) {
-    try { const state = JSON.parse(saved); data = ytApi("search", { continuation: state.token }); } catch (_) { data = ytApi("search", { query: query }); }
-  } else data = ytApi("search", { query: query });
-  return ytPage(data, page, ytVideoList(data), "search", "search");
+    try { const state = JSON.parse(saved); data = ytApi("search", { continuation: state.token }); } catch (_) { data = ytApi("search", { query: term, ...(params ? { params: params } : {}) }); }
+  } else data = ytApi("search", { query: term, ...(params ? { params: params } : {}) });
+  const list = kind === "video" ? ytVideoList(data) : ytCollectionList(data, kind);
+  return ytPage(data, page, list, "search", "search");
 }
 
 async function detail(id) {
-  const videoId = String(id || "").split("~")[0];
+  const identity = String(id || "").split("~")[0];
+  if (identity.indexOf("channel:") === 0 || identity.indexOf("playlist:") === 0) {
+    const kind = identity.indexOf("channel:") === 0 ? "channel" : "playlist";
+    const rawId = identity.slice(kind.length + 1);
+    const browseId = kind === "playlist" && rawId.indexOf("VL") !== 0 ? "VL" + rawId : rawId;
+    const data = ytApi("browse", { browseId: browseId });
+    const videos = ytVideoList(data).slice(0, 100);
+    const titleNode = ytFirst(data, function (x) { return x && x.title && (x.title.simpleText || x.title.runs); });
+    const title = titleNode ? ytText(titleNode.title) : (kind === "channel" ? "YouTube channel" : "YouTube playlist");
+    const metadata = ytFirst(data, function (x) { return x && x.description && (x.description.simpleText || x.description.runs); });
+    const playUrl = videos.map(function (v) { return v.vod_name.replace(/[$#]/g, " ") + "$" + v.vod_id; }).join("#");
+    return JSON.stringify({ list: [{
+      vod_id: identity, vod_name: title, vod_pic: videos.length ? videos[0].vod_pic : "",
+      vod_content: metadata ? ytText(metadata.description) : "",
+      vod_play_from: "YouTube", vod_play_url: playUrl
+    }] });
+  }
+  const videoId = identity;
   if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) throw new Error("Invalid YouTube video ID");
   const data = ytApi("player", { videoId: videoId, contentCheckOk: true, racyCheckOk: true });
   const details = data.videoDetails || {};
@@ -244,15 +287,10 @@ async function detail(id) {
   const description = details.shortDescription || "";
   return JSON.stringify({
     list: [{
-      vod_id: videoId,
-      vod_name: title,
-      vod_pic: thumbnail,
+      vod_id: videoId, vod_name: title, vod_pic: thumbnail,
       vod_remarks: duration ? (Math.floor(duration / 60) + ":" + String(duration % 60).padStart(2, "0")) : "",
-      vod_content: description,
-      vod_actor: details.author || "",
-      vod_director: "",
-      vod_play_from: "YouTube",
-      vod_play_url: "播放视频$" + videoId,
+      vod_content: description, vod_actor: details.author || "", vod_director: "",
+      vod_play_from: "YouTube", vod_play_url: "播放视频$" + videoId,
       vod_tag: status.status === "OK" ? "可播放" : (status.reason || status.status || "待解析")
     }]
   });
