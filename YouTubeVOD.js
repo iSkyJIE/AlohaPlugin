@@ -21,6 +21,7 @@ function ytText(value) {
   if (Array.isArray(value)) return value.map(ytText).join("");
   if (typeof value === "object") {
     if (value.simpleText) return value.simpleText;
+    if (typeof value.content === "string") return value.content;
     if (Array.isArray(value.runs)) return value.runs.map(function (x) { return x.text || ""; }).join("");
   }
   return "";
@@ -117,6 +118,38 @@ function ytThumb(item, videoId) {
 
 function ytVideoRenderer(node) {
   const r = node && (node.videoRenderer || node.gridVideoRenderer || node.compactVideoRenderer || node.playlistVideoRenderer);
+  const lockup = node && (node.lockupViewModel ||
+    (node.richItemRenderer && node.richItemRenderer.content && node.richItemRenderer.content.lockupViewModel) ||
+    (node.richGridRenderer && node.richGridRenderer.content && node.richGridRenderer.content.lockupViewModel));
+  if (lockup && lockup.contentType === "LOCKUP_CONTENT_TYPE_VIDEO") {
+    const metadata = lockup.metadata && lockup.metadata.lockupMetadataViewModel || {};
+    const image = lockup.contentImage && lockup.contentImage.thumbnailViewModel && lockup.contentImage.thumbnailViewModel.image;
+    const sources = image && Array.isArray(image.sources) ? image.sources : [];
+    const source = sources.length ? sources.slice().sort(function (a, b) {
+      return Number(b.width || 0) - Number(a.width || 0);
+    })[0] : null;
+    const id = lockup.contentId || "";
+    if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
+    const title = ytText(metadata.title) || ytText(lockup.title) || "YouTube video";
+    const rows = metadata.metadata && metadata.metadata.contentMetadataViewModel &&
+      metadata.metadata.contentMetadataViewModel.metadataRows || [];
+    const owner = rows.length && rows[0].metadataParts && rows[0].metadataParts.length
+      ? ytText(rows[0].metadataParts[0].text) : "";
+    const overlays = lockup.contentImage && lockup.contentImage.thumbnailViewModel &&
+      lockup.contentImage.thumbnailViewModel.overlays || [];
+    let duration = "";
+    ytWalk(overlays, function (x) {
+      if (x && x.thumbnailBadgeViewModel && x.thumbnailBadgeViewModel.text && !duration) {
+        duration = ytText(x.thumbnailBadgeViewModel.text);
+      }
+      return false;
+    }, []);
+    return {
+      vod_id: id, vod_name: title,
+      vod_pic: source && source.url || "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg",
+      vod_remarks: duration, vod_actor: owner, vod_director: ""
+    };
+  }
   if (!r) return null;
   const id = r.videoId || "";
   if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
@@ -136,7 +169,9 @@ function ytVideoRenderer(node) {
 
 function ytVideoList(data) {
   const nodes = ytWalk(data, function (x) {
-    return x && (x.videoRenderer || x.gridVideoRenderer || x.compactVideoRenderer || x.playlistVideoRenderer);
+    return x && (x.videoRenderer || x.gridVideoRenderer || x.compactVideoRenderer || x.playlistVideoRenderer ||
+      x.lockupViewModel || (x.richItemRenderer && x.richItemRenderer.content && x.richItemRenderer.content.lockupViewModel) ||
+      (x.richGridRenderer && x.richGridRenderer.content && x.richGridRenderer.content.lockupViewModel));
   }, []);
   const seen = {};
   const list = [];
