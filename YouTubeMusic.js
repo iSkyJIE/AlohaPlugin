@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
  * @description YouTube Music search, charts and direct audio stream resolver.
- * @version 1.2.1
+ * @version 1.2.2
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -298,6 +298,12 @@ async function ytmPlayerWithClient(videoId, client) {
     contentCheckOk: true,
     racyCheckOk: true
   };
+  // Newer player clients can require the page's signature timestamp.
+  if (boot.signatureTimestamp > 0) {
+    body.playbackContext = {
+      contentPlaybackContext: { signatureTimestamp: boot.signatureTimestamp }
+    };
+  }
   var response = await $fetch.post(
     "https://www.youtube.com/youtubei/v1/player?key=" + encodeURIComponent(boot.key) + "&prettyPrint=false",
     body,
@@ -591,22 +597,25 @@ async function getSongInfo(ext) {
   // Try several official YouTube player clients. Different tracks are exposed
   // to different clients; none of these requests uses an LX Music source.
   var clients = [
+    // TV clients are tried first: they commonly expose ready-to-play HTTPS
+    // audio URLs without the web GVS proof-of-origin token requirement.
+    { name: "TVHTML5", version: "7.20260707.07.00", id: 7,
+      ua: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.lts.30.1034943-gold (unlike Gecko), Unknown_TV_Unknown_0/Unknown (Unknown, Unknown)" },
+    { name: "TVHTML5_SAMSUNG", version: "5.20260707", id: 7,
+      ua: "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1",
+      osName: "Tizen", osVersion: "2.4.0" },
+    { name: "TVHTML5_SIMPLY", version: "1.0", id: 75,
+      ua: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version" },
     { name: "WEB_REMIX", version: (await ytmBootstrap()).clientVersion, id: 67,
       ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
-    { name: "WEB", version: "2.20261208.01.00", id: 1,
+    { name: "WEB", version: "2.20260708.00.00", id: 1,
       ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
-    { name: "ANDROID_VR", version: "1.65.10", id: 28,
-      ua: "com.google.android.apps.youtube.vr/1.65.10 (Linux; U; Android 15; en_US) gzip",
-      osName: "Android", osVersion: "15", androidSdkVersion: 35 },
-    { name: "ANDROID", version: "21.02.35", id: 3,
-      ua: "com.google.android.youtube/21.02.35 (Linux; U; Android 15) gzip",
-      osName: "Android", osVersion: "15", androidSdkVersion: 35 },
-    { name: "IOS", version: "21.02.3", id: 5,
-      ua: "com.google.ios.youtube/21.02.3 (iPhone16,2; U; CPU iOS 18_0 like Mac OS X)",
-      osName: "iPhone", osVersion: "18.0" },
-    { name: "ANDROID_MUSIC", version: "8.10.52", id: 21,
-      ua: "com.google.android.apps.youtube.music/8.10.52 (Linux; U; Android 15) gzip",
-      osName: "Android", osVersion: "15", androidSdkVersion: 35 }
+    { name: "ANDROID", version: "21.26.364", id: 3,
+      ua: "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+      osName: "Android", osVersion: "11", androidSdkVersion: 30 },
+    { name: "IOS", version: "21.26.4", id: 5,
+      ua: "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+      osName: "iPhone", osVersion: "18.3.2" }
   ];
 
   var requests = await Promise.all(clients.map(async function (client) {
@@ -629,8 +638,13 @@ async function getSongInfo(ext) {
         return (b.bitrate || 0) - (a.bitrate || 0);
       });
       if (audio.length) return { client: client, format: audio[0] };
+      var cipherCount = formats.filter(function (format) {
+        return format && (format.signatureCipher || format.cipher);
+      }).length;
       return { client: client, hls: streaming.hlsManifestUrl || "", count: formats.length,
-        error: "没有直接音频 URL（formats=" + formats.length + "）" };
+        cipherCount: cipherCount,
+        error: "没有直接音频 URL（formats=" + formats.length + "，cipher=" + cipherCount +
+          "，playability=" + (playability.status || "未知") + "）" };
     } catch (error) {
       return { client: client, error: String(error && error.message || error).slice(0, 110) };
     }
@@ -671,5 +685,5 @@ async function getSongInfo(ext) {
   var failures = requests.map(function (item) {
     return item.client.name + ": " + (item.error || "无可用流");
   });
-  throw new Error("YouTube Music 无法直接取得此歌曲的播放流（未使用第三方音源）：" + failures.join("；"));
+  throw new Error("YouTube Music 无法直接取得此歌曲的播放流（未使用第三方音源；若所有客户端均无可用流，通常是 YouTube 要求 PO Token 或签名解密）：" + failures.join("；"));
 }
