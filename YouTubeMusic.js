@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
  * @description YouTube Music search, charts and direct audio stream resolver.
- * @version 1.0.2
+ * @version 1.0.3
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -102,10 +102,25 @@ function ytmRenderers(data) {
 }
 
 function ytmTitle(item) {
+  // musicTwoRowItemRenderer exposes title directly; search song rows
+  // (musicResponsiveListItemRenderer) keep it in flexColumns[0].
   var node = ytmFirst(item, function (x) {
     return x && x.title && (x.title.runs || x.title.simpleText);
   });
-  return node ? ytmText(node.title) : "";
+  if (node) {
+    var direct = ytmText(node.title);
+    if (direct) return direct;
+  }
+
+  var columns = item && item.flexColumns;
+  if (Array.isArray(columns)) {
+    for (var i = 0; i < columns.length; i++) {
+      var renderer = columns[i] && columns[i].musicResponsiveListItemFlexColumnRenderer;
+      var title = renderer && ytmText(renderer.text);
+      if (title) return title;
+    }
+  }
+  return "";
 }
 
 function ytmArtist(item) {
