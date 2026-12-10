@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
  * @description YouTube Music search, charts and direct audio stream resolver.
- * @version 1.2.3
+ * @version 1.2.4
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -671,24 +671,17 @@ async function getSongInfo(ext) {
     }
   }
 
-  // iOS may return a ready-to-use HLS manifest even when it does not expose a
-  // standalone adaptive audio URL. The host's native media player can consume it.
-  for (var j = 0; j < requests.length; j++) {
-    if (requests[j].hls) {
-      YTM_LAST_API_ENDPOINT = "player/" + requests[j].client.name + "/hls";
-      return jsonify({
-        urls: [requests[j].hls],
-        headers: [{
-          "User-Agent": requests[j].client.ua,
-          "Origin": "https://www.youtube.com",
-          "Referer": "https://www.youtube.com/"
-        }]
-      });
-    }
-  }
+  // Do not return HLS manifests as audio URLs. Listenify probes extension streams
+  // before playback and its music probe expects a directly sniffable audio resource;
+  // an .m3u8 playlist is not an audio file and is rejected as unrecognized content.
+  var hlsClients = requests.filter(function (item) { return !!item.hls; })
+    .map(function (item) { return item.client.name; });
 
   var failures = requests.map(function (item) {
     return item.client.name + ": " + (item.error || "无可用流");
   });
-  throw new Error("YouTube Music 无法直接取得此歌曲的播放流（未使用第三方音源；若所有客户端均无可用流，通常是 YouTube 要求 PO Token 或签名解密）：" + failures.join("；"));
+  throw new Error("YouTube Music 没有返回可供 Listenify 预检的直接 MP4/AAC 音频地址。" +
+    (hlsClients.length ? "检测到 HLS 清单（" + hlsClients.join(",") + "），但它不是可直接探测的音频文件，已拒绝返回。" : "") +
+    " 其他客户端：" + failures.join("；") +
+    "。若所有客户端均无直链，通常是 YouTube 要求 PO Token 或签名解密。");
 }
