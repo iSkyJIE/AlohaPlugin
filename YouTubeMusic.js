@@ -222,7 +222,7 @@ async function getConfig() {
     tabLibrary: {
       name: "YouTube Music",
       groups: [
-        { name: "全球热门歌曲", type: "song", ui: 1, ext: { browseId: "FEmusic_charts" } }
+        { name: "YouTube Music 榜单", type: "playlist", ui: 1, ext: { browseId: "FEmusic_charts" } }
       ]
     }
   });
@@ -245,7 +245,17 @@ async function getSongs(ext) {
 
 async function getPlaylists(ext) {
   var args = argsify(ext);
-  return jsonify({ list: await ytmSearch(args.text || args.query || "", "playlist") });
+  var browseId = args.browseId || (args.ext && args.ext.browseId);
+  if (browseId) {
+    var data = await ytmApi("browse", { browseId: browseId });
+    var collections = ytmRenderers(data).map(function (item) {
+      return ytmCollection(item, "playlist");
+    }).filter(Boolean);
+    return jsonify({ list: collections });
+  }
+  var query = args.text || args.query || args.keyword || "";
+  if (!query) return jsonify({ list: [] });
+  return jsonify({ list: await ytmSearch(query, "playlist") });
 }
 
 async function getAlbums(ext) {
