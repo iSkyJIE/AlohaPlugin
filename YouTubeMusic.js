@@ -1,6 +1,6 @@
 /*!
  * @name YouTube Music
- * @description YouTube Music search, charts and direct audio stream resolver.
+ * @version 1.2.3
  * @version 1.2.2
  * @author Aloha
  *
@@ -628,22 +628,27 @@ async function getSongInfo(ext) {
       }
       var streaming = data && data.streamingData || {};
       var formats = (streaming.adaptiveFormats || []).concat(streaming.formats || []);
+      // Listenify's native iOS playback probe can inspect MP4/AAC, but WebM/Opus
+      // is not an interchangeable container and commonly fails AVFoundation.
+      // Only expose direct MP4/AAC audio; never hand WebM to the host.
       var audio = formats.filter(function (format) {
         return format && format.url && /^https?:\/\//i.test(format.url) &&
-          format.mimeType && /^audio\//i.test(format.mimeType);
+          format.mimeType && /^audio\/mp4\s*(;|$)/i.test(format.mimeType) &&
+          /mp4a/i.test(format.mimeType);
       }).sort(function (a, b) {
-        var aMp4 = /^audio\/mp4/i.test(a.mimeType || "") ? 1 : 0;
-        var bMp4 = /^audio\/mp4/i.test(b.mimeType || "") ? 1 : 0;
-        if (aMp4 !== bMp4) return bMp4 - aMp4;
         return (b.bitrate || 0) - (a.bitrate || 0);
       });
       if (audio.length) return { client: client, format: audio[0] };
       var cipherCount = formats.filter(function (format) {
         return format && (format.signatureCipher || format.cipher);
       }).length;
+      var audioTypes = formats.filter(function (format) {
+        return format && format.mimeType && /^audio\\//i.test(format.mimeType);
+      }).map(function (format) { return String(format.mimeType).slice(0, 90); });
       return { client: client, hls: streaming.hlsManifestUrl || "", count: formats.length,
-        cipherCount: cipherCount,
-        error: "没有直接音频 URL（formats=" + formats.length + "，cipher=" + cipherCount +
+        cipherCount: cipherCount, audioTypes: audioTypes.slice(0, 8),
+        error: "没有 iOS 兼容的直接 MP4/AAC 音频 URL（formats=" + formats.length + "，cipher=" + cipherCount +
+          "，audio=" + audioTypes.slice(0, 4).join(",") +
           "，playability=" + (playability.status || "未知") + "）" };
     } catch (error) {
       return { client: client, error: String(error && error.message || error).slice(0, 110) };
