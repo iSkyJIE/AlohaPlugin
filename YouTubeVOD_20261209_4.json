@@ -1,0 +1,14 @@
+{
+  "sites": [
+    {
+      "key": "youtube-vod-v4",
+      "name": "YouTube 点播（接口修复版）",
+      "type": 3,
+      "api": "./YouTubeVOD_20261209_4.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "ext": ""
+    }
+  ]
+}
