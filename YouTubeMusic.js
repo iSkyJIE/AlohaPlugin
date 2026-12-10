@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
  * @description YouTube Music search, charts and direct audio stream resolver.
- * @version 1.2.0
+ * @version 1.2.1
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -44,12 +44,34 @@ function ytmFirst(value, predicate) {
 }
 
 function ytmThumbnail(item) {
-  var nodes = ytmWalk(item, function (x) {
-    return x && x.thumbnails && Array.isArray(x.thumbnails);
+  var candidates = [];
+  function add(list) {
+    if (!Array.isArray(list)) return;
+    list.forEach(function (entry) {
+      if (entry && typeof entry.url === "string" && /^https?:\/\//i.test(entry.url)) {
+        candidates.push({ url: entry.url, width: Number(entry.width || 0), height: Number(entry.height || 0) });
+      }
+    });
+  }
+  ytmWalk(item, function (x) {
+    if (!x || typeof x !== "object") return false;
+    add(x.thumbnails);
+    add(x.sources);
+    if (x.image && typeof x.image === "object") {
+      add(x.image.sources);
+      add(x.image.thumbnails);
+    }
+    if (x.thumbnailViewModel && x.thumbnailViewModel.image) {
+      add(x.thumbnailViewModel.image.sources);
+    }
+    return false;
   }, []);
-  if (!nodes.length || !nodes[0].thumbnails.length) return "";
-  var list = nodes[0].thumbnails;
-  return list[list.length - 1].url || "";
+  if (!candidates.length) return "";
+  candidates.sort(function (a, b) {
+    var aa = a.width * a.height, bb = b.width * b.height;
+    return bb - aa;
+  });
+  return candidates[0].url;
 }
 
 function ytmDuration(item) {
@@ -67,7 +89,16 @@ function ytmVideoId(item) {
   node = ytmFirst(item, function (x) {
     return x && x.playlistItemData && x.playlistItemData.videoId;
   });
-  return node ? node.playlistItemData.videoId : "";
+  if (node) return node.playlistItemData.videoId;
+  node = ytmFirst(item, function (x) {
+    return x && x.navigationEndpoint && x.navigationEndpoint.watchEndpoint &&
+      x.navigationEndpoint.watchEndpoint.videoId;
+  });
+  if (node) return node.navigationEndpoint.watchEndpoint.videoId;
+  node = ytmFirst(item, function (x) {
+    return x && typeof x.videoId === "string" && /^[A-Za-z0-9_-]{11}$/.test(x.videoId);
+  });
+  return node ? node.videoId : "";
 }
 
 function ytmBrowseId(item) {
@@ -158,7 +189,7 @@ function ytmSong(item) {
     id: videoId, name: name, title: name,
     artist: { name: metadata.artist },
     album: metadata.album ? { name: metadata.album } : undefined,
-    duration: duration, cover: ytmThumbnail(item),
+    duration: duration, cover: ytmThumbnail(item) || ("https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg"),
     ext: { videoId: videoId, albumName: metadata.album }
   };
 }
@@ -420,6 +451,10 @@ async function ytmChannelPlaylists() {
         if (!playlistId || !title || seen[playlistId]) return;
         seen[playlistId] = true;
         var cover = ytmThumbnail(item);
+        if (!cover) {
+          var firstVideo = ytmVideoId(item);
+          if (firstVideo) cover = "https://i.ytimg.com/vi/" + firstVideo + "/hqdefault.jpg";
+        }
         var count = ytmText(item.videoCountText || item.videoCountShortText);
         all.push({
           id: playlistId.indexOf("VL") === 0 ? playlistId : "VL" + playlistId,
@@ -548,12 +583,18 @@ async function getArtists(ext) {
 
 async function getSongInfo(ext) {
   var args = argsify(ext);
-  var videoId = args.videoId || args.id;
-  if (!videoId) throw new Error("缺少歌曲 videoId。");
+  var nested = args.ext && typeof args.ext === "object" ? args.ext : {};
+  var videoId = args.videoId || args.id || nested.videoId || nested.id ||
+    (typeof ext === "string" && /^[A-Za-z0-9_-]{11}$/.test(ext) ? ext : "");
+  if (!videoId) throw new Error("缺少歌曲 videoId（扩展收到的字段：" + Object.keys(args).join(",").slice(0, 100) + "）。");
 
   // Try several official YouTube player clients. Different tracks are exposed
   // to different clients; none of these requests uses an LX Music source.
   var clients = [
+    { name: "WEB_REMIX", version: (await ytmBootstrap()).clientVersion, id: 67,
+      ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
+    { name: "WEB", version: "2.20261208.01.00", id: 1,
+      ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
     { name: "ANDROID_VR", version: "1.65.10", id: 28,
       ua: "com.google.android.apps.youtube.vr/1.65.10 (Linux; U; Android 15; en_US) gzip",
       osName: "Android", osVersion: "15", androidSdkVersion: 35 },
