@@ -297,25 +297,71 @@ function ytCollectionList(data, kind) {
   }).filter(Boolean);
 }
 
+function ytTokenFromContinuationItem(item) {
+  if (!item || typeof item !== "object") return "";
+  const view = item.continuationItemViewModel;
+  const viewCommand = view && view.continuationCommand && view.continuationCommand.innertubeCommand &&
+    view.continuationCommand.innertubeCommand.continuationCommand;
+  if (viewCommand && typeof viewCommand.token === "string" && viewCommand.token) return viewCommand.token;
+  const legacy = item.continuationItemRenderer;
+  const legacyCommand = legacy && legacy.continuationEndpoint && legacy.continuationEndpoint.continuationCommand;
+  if (legacyCommand && typeof legacyCommand.token === "string" && legacyCommand.token) return legacyCommand.token;
+  const direct = item.continuationEndpoint && item.continuationEndpoint.continuationCommand;
+  if (direct && typeof direct.token === "string" && direct.token) return direct.token;
+  const command = item.continuationCommand;
+  if (command && typeof command.token === "string" && command.token) return command.token;
+  const buttonCommand = item.button && item.button.buttonViewModel && item.button.buttonViewModel.onTap &&
+    item.button.buttonViewModel.onTap.innertubeCommand && item.button.buttonViewModel.onTap.innertubeCommand.continuationCommand;
+  return buttonCommand && typeof buttonCommand.token === "string" ? buttonCommand.token : "";
+}
+
+function ytIsVideoEntry(item) {
+  if (!item || typeof item !== "object") return false;
+  return !!(item.videoRenderer || item.gridVideoRenderer || item.compactVideoRenderer || item.playlistVideoRenderer ||
+    item.lockupViewModel || (item.richItemRenderer && item.richItemRenderer.content && item.richItemRenderer.content.lockupViewModel) ||
+    (item.richGridRenderer && item.richGridRenderer.content && item.richGridRenderer.content.lockupViewModel));
+}
+
 function ytContinuationToken(data) {
-  let token = "";
+  const candidates = [];
+  function inspectArray(items) {
+    if (!Array.isArray(items) || !items.length) return;
+    const token = ytTokenFromContinuationItem(items[items.length - 1]);
+    if (!token) return;
+    let videos = 0;
+    for (let i = 0; i < items.length; i++) if (ytIsVideoEntry(items[i])) videos++;
+    candidates.push({ token: token, videos: videos, length: items.length });
+  }
+  function walk(value) {
+    if (!value || typeof value !== "object") return;
+    if (Array.isArray(value)) {
+      inspectArray(value);
+      value.forEach(walk);
+      return;
+    }
+    Object.keys(value).forEach(function (key) {
+      const child = value[key];
+      if ((key === "continuationItems" || key === "contents") && Array.isArray(child)) inspectArray(child);
+      walk(child);
+    });
+  }
+  walk(data);
+  if (candidates.length) {
+    candidates.sort(function (a, b) {
+      if (b.videos !== a.videos) return b.videos - a.videos;
+      return b.length - a.length;
+    });
+    return candidates[0].token;
+  }
+  // Last-resort compatibility for response variants without an exposed
+  // video-list array. Prefer explicit continuation item structures.
+  let fallback = "";
   ytWalk(data, function (node) {
-    if (!node || typeof node !== "object" || token) return false;
-    if (node.continuationCommand && typeof node.continuationCommand.token === "string") {
-      token = node.continuationCommand.token;
-    }
-    if (node.continuationEndpoint && node.continuationEndpoint.continuationCommand &&
-        typeof node.continuationEndpoint.continuationCommand.token === "string") {
-      token = node.continuationEndpoint.continuationCommand.token;
-    }
-    if (node.button && node.button.buttonViewModel && node.button.buttonViewModel.onTap &&
-        node.button.buttonViewModel.onTap.innertubeCommand &&
-        node.button.buttonViewModel.onTap.innertubeCommand.continuationCommand) {
-      token = node.button.buttonViewModel.onTap.innertubeCommand.continuationCommand.token || token;
-    }
+    if (!node || typeof node !== "object" || fallback) return false;
+    fallback = ytTokenFromContinuationItem(node);
     return false;
   }, []);
-  return token;
+  return fallback;
 }
 
 function ytPage(data, page, list, scope, endpoint) {
