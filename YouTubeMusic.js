@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
  * @description YouTube Music search, charts and direct audio stream resolver.
- * @version 1.0.7
+ * @version 1.0.8
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -194,30 +194,20 @@ function ytmResponseText(response) {
 async function ytmBootstrap() {
   var cached = $cache.get("ytm.bootstrap");
   if (cached && cached.key && cached.clientVersion) return cached;
-
-  var response = await $fetch.get(YTM_ORIGIN + "/", {
-    headers: { "User-Agent": "Mozilla/5.0" }
-  });
-  var html = ytmResponseText(response);
-  var status = Number(response && (response.statusCode || response.status) || 0);
-  if (status && (status < 200 || status >= 300)) {
-    throw new Error("YouTube Music 首页请求失败（HTTP " + status + "）。");
-  }
-  var keyMatch = html.match(/"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"/);
-  var versionMatch = html.match(/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/);
-  var stsMatch = html.match(/"signatureTimestamp"\s*:\s*(\d+)/);
-  var result = {
-    key: keyMatch ? keyMatch[1] : "",
-    clientVersion: versionMatch ? versionMatch[1] : "",
-    signatureTimestamp: stsMatch ? Number(stsMatch[1]) : 0
-  };
-  if (!result.key || !result.clientVersion) {
-    throw new Error("YouTube Music 初始化失败：无法读取 Innertube API 参数。");
-  }
+  var result = { key: "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8", clientVersion: "1.20260707.12.00", signatureTimestamp: 0 };
+  try {
+    var response = await $fetch.get(YTM_ORIGIN + "/", { headers: { "User-Agent": "Mozilla/5.0", "Accept-Language": "en-US,en;q=0.9" } });
+    var html = ytmResponseText(response);
+    var keyMatch = html.match(/"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"/) || html.match(/"innertubeApiKey"\s*:\s*"([^"]+)"/);
+    var versionMatch = html.match(/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/) || html.match(/"INNERTUBE_CONTEXT_CLIENT_VERSION"\s*:\s*"([^"]+)"/) || html.match(/"clientVersion"\s*:\s*"([^"]+)"/);
+    var stsMatch = html.match(/"signatureTimestamp"\s*:\s*(\d+)/);
+    if (keyMatch) result.key = keyMatch[1];
+    if (versionMatch && /^\d+(?:\.\d+)+$/.test(versionMatch[1])) result.clientVersion = versionMatch[1];
+    if (stsMatch) result.signatureTimestamp = Number(stsMatch[1]);
+  } catch (error) { $print("YTM homepage bootstrap unavailable; using official client defaults: " + String(error && error.message || error).slice(0, 160)); }
   $cache.set("ytm.bootstrap", result);
   return result;
 }
-
 async function ytmApi(endpoint, payload) {
   var boot = await ytmBootstrap();
   var body = {
@@ -233,9 +223,9 @@ async function ytmApi(endpoint, payload) {
   Object.keys(payload || {}).forEach(function (key) { body[key] = payload[key]; });
 
   var response = await $fetch.post(
-    YTM_ORIGIN + "/youtubei/v1/" + endpoint + "?key=" + encodeURIComponent(boot.key),
+    YTM_ORIGIN + "/youtubei/v1/" + endpoint + "?key=" + encodeURIComponent(boot.key) + "&prettyPrint=false",
     body,
-    { headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0" } }
+    { headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0", "Origin": YTM_ORIGIN, "Referer": YTM_ORIGIN + "/", "X-YouTube-Client-Name": "67", "X-YouTube-Client-Version": boot.clientVersion } }
   );
   var text = ytmResponseText(response);
   var status = Number(response && (response.statusCode || response.status) || 0);
