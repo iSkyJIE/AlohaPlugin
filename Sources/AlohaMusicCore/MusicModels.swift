@@ -2,12 +2,13 @@ import Foundation
 
 /// A music catalog the app searches. Each has its own song IDs; one recording can carry an ID in each.
 public enum MusicPlatform: String, Codable, Sendable, CaseIterable, Hashable {
-    // Merging takes catalogs in this order: QQ's entries carry durations and covers the others join.
-    case qq, netease, migu, kuwo
+    // YouTube is the primary catalog; supplementary catalogs enrich or back up its results.
+    case youtube, qq, netease, migu, kuwo
     /// Songs, albums and playlists from the music extensions the listener imported (MusicExtensions.swift).
     case ext
     public var name: String {
         switch self {
+        case .youtube: "YouTube"
         case .qq: L10n.text("QQ Music")
         case .netease: L10n.text("NetEase Cloud Music")
         case .migu: L10n.text("Migu Music")
