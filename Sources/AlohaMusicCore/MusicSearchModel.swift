@@ -159,7 +159,7 @@ import Observation
                 guard let tracks = await record(platform, result) else { continue }
                 lists[platform] = tracks
                 guard generation == run else { group.cancelAll(); return }
-                // In MusicPlatform's order: QQ's entries carry durations and covers the others join.
+                // In MusicPlatform's order: YouTube is primary; supplementary catalogs enrich matching recordings.
                 let merged = Self.withoutEchoes(MusicMatching.merge(MusicPlatform.allCases.compactMap { lists[$0] }))
                 allResults = byArtist ? MusicMatching.byArtist(merged, query: query) : MusicMatching.rank(merged, query: query)
             }
