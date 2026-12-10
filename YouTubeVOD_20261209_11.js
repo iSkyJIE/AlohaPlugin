@@ -383,7 +383,8 @@ function ytContinuation(token) {
 function ytCategoryData(tid, pg, extend) {
   const page = Math.max(1, Number(pg || 1));
   const extra = extend || {};
-  if (extra.continuation) return ytContinuation(extra.continuation);
+  const categoryEndpoint = (String(tid).indexOf("channel:") === 0 || String(tid).indexOf("playlist:") === 0) ? "browse" : "search";
+  if (extra.continuation) return ytApi(categoryEndpoint, { continuation: extra.continuation });
   const saved = page > 1 ? local.get("youtube-vod", "category:" + tid + ":" + page) : "";
   if (saved) {
     try { const state = JSON.parse(saved); return ytApi(state.endpoint || "browse", { continuation: state.token }); } catch (_) {}
