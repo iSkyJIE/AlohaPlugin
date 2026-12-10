@@ -59,8 +59,9 @@ import Observation
     }
 
     public nonisolated static func defaultCatalogs(transport: MusicTransport = URLSessionMusicTransport(), health: MusicHealth = .shared) -> [any MusicCatalogSource] {
-        [QQMusicCatalog(transport: transport), NeteaseMusicCatalog(transport: transport, health: health),
-         MiguMusicCatalog(transport: transport), KuwoMusicCatalog(transport: transport)]
+        [YouTubeMusicCatalog(transport: transport), QQMusicCatalog(transport: transport),
+         NeteaseMusicCatalog(transport: transport, health: health), MiguMusicCatalog(transport: transport),
+         KuwoMusicCatalog(transport: transport)]
     }
 
     /// Where to fetch a collection's tracks.
