@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
  * @description YouTube Music search, charts and direct audio stream resolver.
- * @version 1.2.6
+ * @version 1.2.7
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -589,6 +589,52 @@ async function getArtists(ext) {
   return jsonify({ list: await ytmSearch(args.text || args.query || "", "artist") });
 }
 
+function ytmHLSAttributes(text) {
+  var parts = [], current = "", quoted = false;
+  for (var i = 0; i < text.length; i++) {
+    var ch = text.charAt(i);
+    if (ch === '"') quoted = !quoted;
+    if (ch === "," && !quoted) { parts.push(current); current = ""; }
+    else current += ch;
+  }
+  if (current) parts.push(current);
+  var result = {};
+  parts.forEach(function (part) {
+    var at = part.indexOf("=");
+    if (at < 0) return;
+    var key = part.slice(0, at).trim();
+    var value = part.slice(at + 1).trim();
+    if (value.length >= 2 && value.charAt(0) === '"' && value.charAt(value.length - 1) === '"') {
+      value = value.slice(1, -1);
+    }
+    result[key] = value;
+  });
+  return result;
+}
+
+function ytmHLSAudioPlaylist(masterText, masterURL) {
+  if (!masterText || masterText.indexOf("#EXTM3U") < 0) return "";
+  var candidates = [];
+  masterText.split(/\r?\n/).forEach(function (line) {
+    line = line.trim();
+    if (line.indexOf("#EXT-X-MEDIA:") !== 0) return;
+    var attrs = ytmHLSAttributes(line.slice("#EXT-X-MEDIA:".length));
+    if (attrs.TYPE !== "AUDIO" || !attrs.URI) return;
+    var itagMatch = attrs.URI.match(/\/itag\/(\d+)(?:\/|\?|$)/);
+    candidates.push({
+      uri: attrs.URI,
+      isDefault: attrs.DEFAULT === "YES",
+      itag: itagMatch ? Number(itagMatch[1]) : 0
+    });
+  });
+  var defaults = candidates.filter(function (item) { return item.isDefault; });
+  var choices = defaults.length ? defaults : candidates;
+  if (!choices.length) return "";
+  choices.sort(function (a, b) { return b.itag - a.itag; });
+  try { return new URL(choices[0].uri, masterURL).toString(); }
+  catch (_) { return /^https?:\/\//i.test(choices[0].uri) ? choices[0].uri : ""; }
+}
+
 async function getSongInfo(ext) {
   var args = argsify(ext);
   var nested = args.ext && typeof args.ext === "object" ? args.ext : {};
@@ -691,31 +737,58 @@ async function getSongInfo(ext) {
 
   var streaming = data && data.streamingData || {};
   var formats = (streaming.adaptiveFormats || []).concat(streaming.formats || []);
-  var selected = null;
-  // Match the known-good project's exact order: itag 140 AAC, then 139 AAC.
-  [140, 139].some(function (wanted) {
-    selected = formats.find(function (format) {
-      return format && Number(format.itag) === wanted &&
-        typeof format.url === "string" && /^https?:\/\//i.test(format.url);
-    }) || null;
-    return !!selected;
-  });
+  var audioURL = "";
 
-  if (!selected) {
+  // Match the working YTPlaylistPlugin: HLS audio rendition first.
+  // Listenify's AVFoundation inspector can inspect an HLS media playlist;
+  // the previous 1.2.6 implementation incorrectly forced progressive MP4.
+  if (streaming.hlsManifestUrl) {
+    try {
+      var manifestResponse = await $fetch.get(streaming.hlsManifestUrl, {
+        headers: { "User-Agent": ua, "Accept": "*/*" }
+      });
+      var manifestText = ytmResponseText(manifestResponse);
+      var manifestStatus = Number(manifestResponse && (manifestResponse.statusCode || manifestResponse.status) || 0);
+      if (manifestText && (!manifestStatus || (manifestStatus >= 200 && manifestStatus < 300))) {
+        audioURL = ytmHLSAudioPlaylist(manifestText, streaming.hlsManifestUrl);
+      }
+      if (!audioURL) {
+        $print("YTM HLS master unavailable or has no audio rendition; falling back to AAC.");
+      }
+    } catch (hlsError) {
+      $print("YTM HLS manifest request failed; falling back to AAC: " +
+        String(hlsError && hlsError.message || hlsError).slice(0, 140));
+    }
+  }
+
+  // Progressive AAC is the same fallback used by YTPlaylistPlugin,
+  // not the preferred source (itag 140 first, then 139).
+  if (!audioURL) {
+    [140, 139].some(function (wanted) {
+      var selected = formats.find(function (format) {
+        return format && Number(format.itag) === wanted &&
+          typeof format.url === "string" && /^https?:\/\//i.test(format.url);
+      });
+      if (selected) audioURL = selected.url;
+      return !!audioURL;
+    });
+  }
+
+  if (!audioURL) {
     var audioTypes = formats.filter(function (format) {
       return format && format.mimeType && /^audio\//i.test(format.mimeType);
     }).map(function (format) { return String(format.mimeType).slice(0, 90); });
     var cipherCount = formats.filter(function (format) {
       return format && (format.signatureCipher || format.cipher);
     }).length;
-    throw new Error("VISIONOS 已返回 player 响应，但没有 itag 140/139 直接 AAC 地址（formats=" +
+    throw new Error("VISIONOS 已返回 player 响应，但 HLS 音频清单和 itag 140/139 AAC 均不可用（formats=" +
       formats.length + "，cipher=" + cipherCount + "，audio=" + audioTypes.slice(0, 6).join(",") +
       "，HLS=" + (streaming.hlsManifestUrl ? "有" : "无") + "）。");
   }
 
   YTM_LAST_API_ENDPOINT = "player/VISIONOS";
   return jsonify({
-    urls: [selected.url],
+    urls: [audioURL],
     headers: [{
       "User-Agent": ua,
       "Origin": "https://www.youtube.com",
