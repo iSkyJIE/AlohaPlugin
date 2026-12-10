@@ -12,7 +12,7 @@ const YT_ORIGIN = "https://www.youtube.com";
 const YT_API = YT_ORIGIN + "/youtubei/v1/";
 const YT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const YT_DEFAULT_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
-let ytConfig = { key: YT_DEFAULT_KEY, version: "2.20241202.00.00", sts: 0 };
+let ytConfig = { key: YT_DEFAULT_KEY, version: "2.20260708.00.00", sts: 0 };
 let ytLastError = "";
 
 function ytText(value) {
@@ -44,7 +44,20 @@ function ytFirst(value, predicate) {
 function ytReq(url, options) {
   const response = req(url, options || {});
   if (!response || Number(response.code || 0) < 200 || Number(response.code || 0) >= 300) {
-    throw new Error("YouTube HTTP " + Number(response && response.code || 0) + " for " + url.split("?")[0]);
+    const status = Number(response && response.code || 0);
+    let detail = response && response.content != null ? String(response.content) : "";
+    try {
+      const parsed = JSON.parse(detail);
+      if (parsed && parsed.error) {
+        detail = String(parsed.error.message || detail);
+        if (Array.isArray(parsed.error.errors) && parsed.error.errors.length) {
+          detail += " [" + parsed.error.errors.map(function (x) { return x.reason || x.message || ""; }).filter(Boolean).join(", ") + "]";
+        }
+      }
+    } catch (_) {}
+    if (detail.length > 700) detail = detail.slice(0, 700);
+    throw new Error("YouTube HTTP " + status + " for " + url.split("?")[0] +
+      (detail ? ": " + detail : " (empty response body)"));
   }
   return response.content == null ? "" : response.content;
 }
@@ -74,7 +87,8 @@ function ytApi(endpoint, payload, client) {
         clientName: selected.name,
         clientVersion: selected.version || ytConfig.version,
         hl: "en",
-        gl: "US"
+        gl: "US",
+        userAgent: selected.ua || YT_UA
       }
     }
   };
@@ -82,7 +96,7 @@ function ytApi(endpoint, payload, client) {
   if (ytConfig.sts > 0 && endpoint === "player") {
     body.playbackContext = { contentPlaybackContext: { signatureTimestamp: ytConfig.sts } };
   }
-  const text = ytReq(YT_API + endpoint + "?key=" + encodeURIComponent(ytConfig.key) + "&prettyPrint=false", {
+  const text = ytReq(YT_API + endpoint + "?prettyPrint=false", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -90,7 +104,8 @@ function ytApi(endpoint, payload, client) {
       "Origin": YT_ORIGIN,
       "Referer": YT_ORIGIN + "/",
       "X-YouTube-Client-Name": String(selected.id || "1"),
-      "X-YouTube-Client-Version": selected.version || ytConfig.version
+      "X-YouTube-Client-Version": selected.version || ytConfig.version,
+      "Accept-Language": "en-US,en;q=0.9"
     },
     body: JSON.stringify(body),
     timeout: 20000
