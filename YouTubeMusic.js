@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
+ * @description YouTube Music search, charts and direct audio stream resolver.
  * @version 1.2.3
- * @version 1.2.2
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -643,7 +643,7 @@ async function getSongInfo(ext) {
         return format && (format.signatureCipher || format.cipher);
       }).length;
       var audioTypes = formats.filter(function (format) {
-        return format && format.mimeType && /^audio\\//i.test(format.mimeType);
+        return format && format.mimeType && /^audio\//i.test(format.mimeType);
       }).map(function (format) { return String(format.mimeType).slice(0, 90); });
       return { client: client, hls: streaming.hlsManifestUrl || "", count: formats.length,
         cipherCount: cipherCount, audioTypes: audioTypes.slice(0, 8),
