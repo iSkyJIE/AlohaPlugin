@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
  * @description YouTube Music search, charts and direct audio stream resolver.
- * @version 1.0.0
+ * @version 1.0.1
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -241,7 +241,7 @@ async function getConfig() {
     tabLibrary: {
       name: "YouTube Music",
       groups: [
-        { name: "YouTube Music 榜单", type: "playlist", ui: 1, ext: { browseId: "FEmusic_charts" } }
+        { name: "热门歌曲", type: "song", ext: { query: "Top songs", type: "song" } }
       ]
     }
   });
@@ -257,7 +257,14 @@ async function search(ext) {
 
 async function getSongs(ext) {
   var args = argsify(ext);
-  var browseId = args.browseId || (args.ext && args.ext.browseId) || "FEmusic_charts";
+  var nested = args.ext && typeof args.ext === "object" ? args.ext : {};
+  var query = args.query || nested.query || "";
+  if (query) {
+    var songs = await ytmSearch(query, "song");
+    return jsonify({ list: songs });
+  }
+  var browseId = args.browseId || nested.browseId;
+  if (!browseId) return jsonify({ list: [] });
   var data = await ytmApi("browse", { browseId: browseId });
   return jsonify({ list: ytmRenderers(data).map(ytmSong).filter(Boolean) });
 }
