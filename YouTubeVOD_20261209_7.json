@@ -1,0 +1,14 @@
+{
+  "sites": [
+    {
+      "key": "youtube-vod-v7",
+      "name": "YouTube 点播（趋势入口修复版）",
+      "type": 3,
+      "api": "./YouTubeVOD_20261209_7.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "ext": ""
+    }
+  ]
+}
