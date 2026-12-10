@@ -118,7 +118,7 @@ function ytApi(endpoint, payload, client) {
         "Referer": YT_ORIGIN + "/",
         "X-YouTube-Client-Name": String(selected.id || "1"),
         "X-YouTube-Client-Version": clientVersion,
-        "Accept-Language": "en-US,en;q=0.9"
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"
       },
       body: JSON.stringify(body),
       timeout: 20000
