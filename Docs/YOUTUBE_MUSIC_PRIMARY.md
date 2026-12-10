@@ -15,7 +15,7 @@ Aloha Music is a dedicated music source and player. YouTube is its primary catal
 - Reuse the proven YouTube InnerTube request/session bootstrap and playback resolution behavior from the Aloha YouTube VOD plugin where compatible.
 - Adapt the result model to music tracks and audio-only playback. Do not expose the VOD category browser or video detail-page interaction as the music UI.
 - Keep playlist continuation support: do not truncate public playlists to the first 100 entries. Prefer cached metadata/pages and incremental loading so opening a large playlist does not synchronously fetch every page.
-- Support YouTube Music-oriented discovery and metadata while retaining robust YouTube video search as a fallback for official audio, topic uploads, music videos and user playlists.
+- Use ordinary YouTube search as the sole discovery source. Identify official audio, Topic uploads, music videos and user playlists from YouTube results; do not add a separate YouTube Music search path.
 - Treat audio extraction as stream resolution, not as a claim that YouTube provides lossless audio. Display only verified stream properties.
 
 ## Music experience
@@ -44,9 +44,9 @@ The existing music core already provides the right extension point: `MusicCatalo
 
 Keep discovery and playback as separate adapters:
 
-- **YouTube Music catalog adapter:** use the YouTube Music InnerTube search/browse response shapes to build `MusicTrack` and `MusicCollection` values. Parse music-specific renderers first (songs, artists, albums, playlists and mixes). A regular YouTube search may be a fallback for official audio, Topic uploads, music videos and user playlists, but must not replace a failed Music search with arbitrary videos.
+- **YouTube catalog adapter:** use the ordinary YouTube InnerTube search/browse endpoints already exercised by the VOD plugin. Convert relevant video renderers into `MusicTrack` values and playlist renderers into `MusicCollection` values. Do not call YouTube Music-specific endpoints or use its FEmusic search payload. Filter/adapt ordinary YouTube results for music relevance; support official audio, Topic uploads, music videos and user playlists.
 - **YouTube audio resolver:** accept the YouTube video ID stored on the track and return a short-lived `ResolvedMusicStream`. Reuse the already device-validated VOD playback request profile only for this player step; do not reuse the VOD category/search UI as the music catalog.
-- **Session/bootstrap:** preserve the proven VOD homepage bootstrap fields (API key, client version and visitorData) and pass visitorData consistently. The validated player profile is VISIONOS client name 101, client version 1.02, with the tested playback context. Treat this as a compatibility profile, not a permanent YouTube API guarantee.
+- **Session/bootstrap:** preserve the proven VOD homepage bootstrap fields (API key, client version and visitorData) and pass visitorData consistently. The validated player profile is VISIONOS client name 101, client version 1.02, with the tested playback context. This applies to player resolution, not to a separate YouTube Music discovery API. Treat this as a compatibility profile, not a permanent YouTube API guarantee.
 - **Audio-only selection:** choose an audio-capable adaptive format (audio MIME type / codec, no video track) from `streamingData.adaptiveFormats`. Do not select a combined video+audio MP4 merely because it happens to contain AAC. Carry required request headers with the resolved stream, and never log signed URLs or query strings.
 - **Playback quality:** YouTube streams are not to be labeled lossless. Report only codec/bitrate/sample-rate data actually verified by the existing music prober. The resolver's claimed quality is not evidence.
 - **Playlists:** preserve the actual YouTube playlist ID and title. Keep continuation tokens per collection/page and load incrementally; do not reuse the VOD plugin's fake episode/random-play entry. Shuffle belongs to the music queue.
@@ -55,10 +55,15 @@ Keep discovery and playback as separate adapters:
 ## Implementation sequence
 
 1. Add YouTube as a first-class `MusicPlatform` and audit all exhaustive switches, raw-value persistence and custom subscription resolver mappings.
-2. Implement and fixture-test the YouTube Music InnerTube parsers independently of networking.
+2. Implement and fixture-test ordinary YouTube InnerTube search/browse parsers independently of networking.
 3. Add the YouTube catalog to the default catalog list and verify that YouTube-first ordering survives incremental search results and cross-catalog merging.
 4. Add the audio-only stream resolver using the validated VISIONOS player request profile; test format selection against saved, sanitized response fixtures.
 5. Add playlist/album collection adapters with continuation and incremental loading.
 6. Connect resolved audio to the existing AVFoundation player, then run live-network and physical-device checks separately.
 
 No live-network or physical-device validation is implied by this design note.
+
+
+## User clarification — discovery source
+
+The user explicitly chose ordinary **YouTube** search only. Do not use YouTube Music-specific search/browse endpoints, FEmusic payloads, or YouTube Music-only catalog APIs. The product remains a music player, but discovery comes from ordinary YouTube results. Reuse the VOD plugin's proven YouTube search/browse and player request behavior, adapting video and playlist results into music tracks and collections.
