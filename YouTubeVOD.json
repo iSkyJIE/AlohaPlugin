@@ -4,7 +4,7 @@
       "key": "youtube-vod",
       "name": "YouTube 点播",
       "type": 3,
-      "api": "./YouTubeVOD.js",
+      "api": "./YouTubeVOD_20261209_2.js",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 0,
