@@ -503,7 +503,7 @@ async function category(tid, pg, filter, extend) {
   if (isTrending) {
     const page = Math.max(1, Number(pg || 1));
     const saved = !(extend && extend.continuation) && page > 1
-      ? local.get("youtube-vod", "category:" + tid + ":" + page) : "";
+      ? ytLocalGet("category:" + tid + ":" + page) : "";
     if (extend && extend.continuation) data = ytApi("search", { continuation: extend.continuation });
     else if (saved) {
       try { data = ytApi("search", { continuation: JSON.parse(saved).token }); }
