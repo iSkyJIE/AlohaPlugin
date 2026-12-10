@@ -538,32 +538,72 @@ async function home(filter) {
 }
 
 async function homeVod() {
+  let data = null;
+  let endpoint = "browse";
   let list = [];
-  try { list = ytVideoList(ytApi("browse", { browseId: "FEwhat_to_watch" })); } catch (_) {}
+  try {
+    data = ytApi("browse", { browseId: "FEwhat_to_watch" });
+    list = ytVideoList(data);
+  } catch (_) {}
   if (!list.length) {
-    try { list = ytVideoList(ytApi("search", { query: "热门中文视频" })); } catch (_) {}
+    try {
+      endpoint = "search";
+      data = ytApi("search", { query: "热门中文视频" });
+      list = ytVideoList(data);
+    } catch (_) {}
   }
-  return JSON.stringify({ list: list.slice(0, 30) });
+  // The host seeds this as an unclassified home list. Save its continuation
+  // under a stable nil-category scope so the host's next list page can resume it.
+  return ytPage(data || {}, 1, list.slice(0, 30), "category:__home__", endpoint);
 }
 
 async function category(tid, pg, filter, extend) {
-  // Recommended uses the same search continuation flow as the proven music category.
-  const isTrending = String(tid) === "trending";
+  const page = Math.max(1, Number(pg || 1));
+  const rawTid = tid == null ? "" : String(tid);
+  const isUnclassifiedHome = rawTid === "" || rawTid === "null" || rawTid === "undefined";
+  const isTrending = rawTid === "trending";
   let data;
-  if (isTrending) {
-    const page = Math.max(1, Number(pg || 1));
+  let endpoint = "search";
+  let scope = "category:" + rawTid;
+
+  if (isUnclassifiedHome) {
+    // This is the host's home recommendation stream, not the plugin's
+    // visible "推荐" category. Resume the exact home feed continuation.
+    scope = "category:__home__";
+    const saved = page > 1 ? ytLocalGet(scope + ":" + page) : "";
+    if (extend && extend.continuation) {
+      endpoint = extend.endpoint || "browse";
+      data = ytApi(endpoint, { continuation: extend.continuation });
+    } else if (saved) {
+      try {
+        const state = JSON.parse(saved);
+        endpoint = state.endpoint || "browse";
+        data = ytApi(endpoint, { continuation: state.token });
+      } catch (_) {
+        endpoint = "browse";
+        data = ytApi("browse", { browseId: "FEwhat_to_watch" });
+      }
+    } else {
+      endpoint = "browse";
+      data = ytApi("browse", { browseId: "FEwhat_to_watch" });
+    }
+  } else if (isTrending) {
     const saved = !(extend && extend.continuation) && page > 1
-      ? ytLocalGet("category:" + tid + ":" + page) : "";
+      ? ytLocalGet("category:" + rawTid + ":" + page) : "";
     if (extend && extend.continuation) data = ytApi("search", { continuation: extend.continuation });
     else if (saved) {
       try { data = ytApi("search", { continuation: JSON.parse(saved).token }); }
       catch (_) { data = ytApi("search", { query: "热门中文视频" }); }
     } else data = ytApi("search", { query: "热门中文视频" });
   } else data = ytCategoryData(tid, pg, extend);
+
   const list = ytVideoList(data);
-  const endpoint = isTrending ? "search" :
-    ((String(tid).indexOf("channel:") === 0 || String(tid).indexOf("playlist:") === 0) ? "browse" : "search");
-  return ytPage(data, pg, list, "category:" + tid, endpoint);
+  if (!isUnclassifiedHome) {
+    endpoint = isTrending ? "search" :
+      ((rawTid.indexOf("channel:") === 0 || rawTid.indexOf("playlist:") === 0) ? "browse" : "search");
+    scope = "category:" + rawTid;
+  }
+  return ytPage(data, page, list, scope, endpoint);
 }
 
 async function search(wd, quick, pg) {
