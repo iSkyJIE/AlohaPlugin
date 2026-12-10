@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
  * @description YouTube Music search, charts and direct audio stream resolver.
- * @version 1.2.7
+ * @version 1.2.8
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -787,13 +787,9 @@ async function getSongInfo(ext) {
   }
 
   YTM_LAST_API_ENDPOINT = "player/VISIONOS";
-  return jsonify({
-    urls: [audioURL],
-    headers: [{
-      "User-Agent": ua,
-      "Origin": "https://www.youtube.com",
-      "Referer": "https://www.youtube.com/",
-      "X-Goog-Visitor-Id": visitorData
-    }]
-  });
+  // Match YTPlaylistPlugin's native AVPlayer path: it resolves the
+  // HLS rendition with a User-Agent on the manifest request, then plays
+  // the media URL without forwarding Origin/Referer/visitorData headers.
+  // Let Listenify and AVFoundation use their normal request headers too.
+  return jsonify({ urls: [audioURL] });
 }
