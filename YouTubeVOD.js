@@ -96,7 +96,7 @@ function ytApi(endpoint, payload, client) {
   if (ytConfig.sts > 0 && endpoint === "player") {
     body.playbackContext = { contentPlaybackContext: { signatureTimestamp: ytConfig.sts } };
   }
-  const text = ytReq(YT_API + endpoint + "?prettyPrint=false", {
+  const text = ytReq(YT_API + endpoint + "?key=" + encodeURIComponent(ytConfig.key || YT_DEFAULT_KEY) + "&prettyPrint=false", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
