@@ -147,19 +147,19 @@ function ytVideoList(data) {
   return list;
 }
 
-function ytPage(data, page, list) {
+function ytPage(data, page, list, scope, endpoint) {
   const continuation = ytFirst(data, function (x) {
     return x && x.continuationItemRenderer && x.continuationItemRenderer.continuationEndpoint &&
       x.continuationItemRenderer.continuationEndpoint.continuationCommand;
   });
   const token = continuation && continuation.continuationItemRenderer.continuationEndpoint.continuationCommand.token;
+  if (token) local.set("youtube-vod", scope + ":" + (Number(page || 1) + 1), JSON.stringify({ token: token, endpoint: endpoint }));
   return JSON.stringify({
     page: Number(page || 1),
     pagecount: token ? Number(page || 1) + 1 : Number(page || 1),
     limit: list.length,
     total: list.length,
-    list: list,
-    ...(token ? { _continuation: token } : {})
+    list: list
   });
 }
 
@@ -171,6 +171,10 @@ function ytCategoryData(tid, pg, extend) {
   const page = Math.max(1, Number(pg || 1));
   const extra = extend || {};
   if (extra.continuation) return ytContinuation(extra.continuation);
+  const saved = page > 1 ? local.get("youtube-vod", "category:" + tid + ":" + page) : "";
+  if (saved) {
+    try { const state = JSON.parse(saved); return ytApi(state.endpoint || "browse", { continuation: state.token }); } catch (_) {}
+  }
   if (String(tid).indexOf("search:") === 0) {
     return ytApi("search", { query: String(tid).slice(7) });
   }
@@ -213,14 +217,19 @@ async function homeVod() {
 async function category(tid, pg, filter, extend) {
   const data = ytCategoryData(tid, pg, extend);
   const list = ytVideoList(data);
-  return ytPage(data, pg, list);
+  return ytPage(data, pg, list, "category:" + tid, "browse");
 }
 
 async function search(wd, quick, pg) {
   const query = String(wd || "").trim();
   if (!query) return JSON.stringify({ list: [] });
-  const data = ytApi("search", { query: query });
-  return ytPage(data, pg, ytVideoList(data));
+  const page = Math.max(1, Number(pg || 1));
+  let data;
+  const saved = page > 1 ? local.get("youtube-vod", "search:" + page) : "";
+  if (saved) {
+    try { const state = JSON.parse(saved); data = ytApi("search", { continuation: state.token }); } catch (_) { data = ytApi("search", { query: query }); }
+  } else data = ytApi("search", { query: query });
+  return ytPage(data, page, ytVideoList(data), "search", "search");
 }
 
 async function detail(id) {
