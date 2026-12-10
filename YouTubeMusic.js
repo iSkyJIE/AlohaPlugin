@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
  * @description YouTube Music search, charts and direct audio stream resolver.
- * @version 1.2.5
+ * @version 1.2.6
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -596,99 +596,131 @@ async function getSongInfo(ext) {
     (typeof ext === "string" && /^[A-Za-z0-9_-]{11}$/.test(ext) ? ext : "");
   if (!videoId) throw new Error("缺少歌曲 videoId（扩展收到的字段：" + Object.keys(args).join(",").slice(0, 100) + "）。");
 
-  // Try several official YouTube player clients. Different tracks are exposed
-  // to different clients; none of these requests uses an LX Music source.
-  var clients = [
-    // YouTube Producer iOS client is documented to expose H.264 / mp4a formats
-    // without the ordinary web JS-player signature path. Prefer it for native iOS playback.
-    { name: "IOS_PRODUCER", version: "0.147.945", id: 92,
-      ua: "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-      osName: "iPhone", osVersion: "18.3.2", deviceMake: "Apple", deviceModel: "iPhone16,2" },
-    // TV clients are tried first: they commonly expose ready-to-play HTTPS
-    // audio URLs without the web GVS proof-of-origin token requirement.
-    { name: "TVHTML5", version: "7.20260707.07.00", id: 7,
-      ua: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.lts.30.1034943-gold (unlike Gecko), Unknown_TV_Unknown_0/Unknown (Unknown, Unknown)" },
-    { name: "TVHTML5_SAMSUNG", version: "5.20260707", id: 7,
-      ua: "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1",
-      osName: "Tizen", osVersion: "2.4.0" },
-    { name: "TVHTML5_SIMPLY", version: "1.0", id: 75,
-      ua: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version" },
-    { name: "WEB_REMIX", version: (await ytmBootstrap()).clientVersion, id: 67,
-      ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
-    { name: "WEB", version: "2.20260708.00.00", id: 1,
-      ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
-    { name: "ANDROID", version: "21.26.364", id: 3,
-      ua: "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
-      osName: "Android", osVersion: "11", androidSdkVersion: 30 },
-    { name: "IOS", version: "21.26.4", id: 5,
-      ua: "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-      osName: "iPhone", osVersion: "18.3.2" }
-  ];
+  // Ported from the user's working YTPlaylistPlugin InnerTubeClient:
+  // VISIONOS + fresh homepage visitorData is the proven player path.
+  // WEB is PO-token gated; iOS/Android may return SABR without direct URLs.
+  var ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+  var visitorResponse = await $fetch.get("https://www.youtube.com/", {
+    headers: { "User-Agent": ua, "Accept-Language": "en-US,en;q=0.9" }
+  });
+  var homepage = ytmResponseText(visitorResponse);
+  var visitorMatch = homepage.match(/"visitorData"\s*:\s*"([^"]+)"/);
+  if (!visitorMatch) {
+    throw new Error("VISIONOS 播放初始化失败：YouTube 首页没有提取到 visitorData（HTTP " +
+      Number(visitorResponse && (visitorResponse.statusCode || visitorResponse.status) || 0) + "）。");
+  }
+  var visitorData = visitorMatch[1];
 
-  var requests = await Promise.all(clients.map(async function (client) {
-    try {
-      var data = await ytmPlayerWithClient(videoId, client);
-      var playability = data && data.playabilityStatus || {};
-      if (playability.status && playability.status !== "OK") {
-        return { client: client, error: playability.status +
-          (playability.reason ? " (" + String(playability.reason).slice(0, 90) + ")" : "") };
-      }
-      var streaming = data && data.streamingData || {};
-      var formats = (streaming.adaptiveFormats || []).concat(streaming.formats || []);
-      // Listenify's native iOS playback probe can inspect MP4/AAC, but WebM/Opus
-      // is not an interchangeable container and commonly fails AVFoundation.
-      // Only expose direct MP4/AAC audio; never hand WebM to the host.
-      var audio = formats.filter(function (format) {
-        return format && format.url && /^https?:\/\//i.test(format.url) &&
-          format.mimeType && /^audio\/mp4\s*(;|$)/i.test(format.mimeType) &&
-          /mp4a/i.test(format.mimeType);
-      }).sort(function (a, b) {
-        return (b.bitrate || 0) - (a.bitrate || 0);
-      });
-      if (audio.length) return { client: client, format: audio[0] };
-      var cipherCount = formats.filter(function (format) {
-        return format && (format.signatureCipher || format.cipher);
-      }).length;
-      var audioTypes = formats.filter(function (format) {
-        return format && format.mimeType && /^audio\//i.test(format.mimeType);
-      }).map(function (format) { return String(format.mimeType).slice(0, 90); });
-      return { client: client, hls: streaming.hlsManifestUrl || "", count: formats.length,
-        cipherCount: cipherCount, audioTypes: audioTypes.slice(0, 8),
-        error: "没有 iOS 兼容的直接 MP4/AAC 音频 URL（formats=" + formats.length + "，cipher=" + cipherCount +
-          "，audio=" + audioTypes.slice(0, 4).join(",") +
-          "，playability=" + (playability.status || "未知") + "）" };
-    } catch (error) {
-      return { client: client, error: String(error && error.message || error).slice(0, 110) };
+  async function requestVisionOS(visitor) {
+    var version = "1.02";
+    var body = {
+      context: {
+        client: {
+          clientName: "VISIONOS",
+          clientVersion: version,
+          deviceMake: "Apple",
+          deviceModel: "RealityDevice17,1",
+          userAgent: ua,
+          osName: "visionOS",
+          osVersion: "26.5.23O471",
+          hl: "en",
+          timeZone: "UTC",
+          utcOffsetMinutes: 0,
+          visitorData: visitor
+        }
+      },
+      videoId: videoId,
+      playbackContext: {
+        contentPlaybackContext: {
+          vis: 0,
+          splay: false,
+          autoCaptionsDefaultOn: false,
+          autonavState: "STATE_NONE",
+          html5Preference: "HTML5_PREF_WANTS",
+          lact: 0
+        }
+      },
+      racyCheckOk: false,
+      contentCheckOk: false
+    };
+    var response = await $fetch.post(
+      "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+      body,
+      { headers: {
+        "Content-Type": "application/json",
+        "X-YouTube-Client-Name": "101",
+        "X-YouTube-Client-Version": version,
+        "X-Goog-Visitor-Id": visitor,
+        "Origin": "https://www.youtube.com",
+        "Referer": "https://www.youtube.com/",
+        "User-Agent": ua
+      } }
+    );
+    var text = ytmResponseText(response);
+    var status = Number(response && (response.statusCode || response.status) || 0);
+    if (!text) throw new Error("VISIONOS player 返回空响应（HTTP " + (status || "未知") + "）。");
+    var data;
+    try { data = JSON.parse(text); }
+    catch (_) { throw new Error("VISIONOS player 返回非 JSON 数据（HTTP " + (status || "未知") + "）。"); }
+    if (status && (status < 200 || status >= 300)) {
+      var message = data && data.error && data.error.message;
+      throw new Error("VISIONOS player 请求失败（HTTP " + status + "）" +
+        (message ? "：" + String(message).slice(0, 140) : "。"));
     }
-  }));
-
-  // Prefer a direct audio URL; these are short-lived and should be played promptly.
-  for (var i = 0; i < requests.length; i++) {
-    var result = requests[i];
-    if (result.format) {
-      YTM_LAST_API_ENDPOINT = "player/" + result.client.name;
-      return jsonify({
-        urls: [result.format.url],
-        headers: [{
-          "User-Agent": result.client.ua,
-          "Origin": "https://www.youtube.com",
-          "Referer": "https://www.youtube.com/"
-        }]
-      });
-    }
+    return data;
   }
 
-  // Do not return HLS manifests as audio URLs. Listenify probes extension streams
-  // before playback and its music probe expects a directly sniffable audio resource;
-  // an .m3u8 playlist is not an audio file and is rejected as unrecognized content.
-  var hlsClients = requests.filter(function (item) { return !!item.hls; })
-    .map(function (item) { return item.client.name; });
+  var data = await requestVisionOS(visitorData);
+  var playability = data && data.playabilityStatus || {};
+  if (playability.status === "LOGIN_REQUIRED") {
+    // The working project refreshes visitorData exactly once on a stale challenge.
+    visitorResponse = await $fetch.get("https://www.youtube.com/", {
+      headers: { "User-Agent": ua, "Accept-Language": "en-US,en;q=0.9" }
+    });
+    homepage = ytmResponseText(visitorResponse);
+    visitorMatch = homepage.match(/"visitorData"\s*:\s*"([^"]+)"/);
+    if (!visitorMatch) throw new Error("VISIONOS visitorData 刷新失败，YouTube 首页没有返回 visitorData。");
+    visitorData = visitorMatch[1];
+    data = await requestVisionOS(visitorData);
+    playability = data && data.playabilityStatus || {};
+  }
+  if (playability.status !== "OK") {
+    throw new Error("VISIONOS 播放受限：" + (playability.status || "未知") +
+      (playability.reason ? "（" + String(playability.reason).slice(0, 160) + "）" : ""));
+  }
 
-  var failures = requests.map(function (item) {
-    return item.client.name + ": " + (item.error || "无可用流");
+  var streaming = data && data.streamingData || {};
+  var formats = (streaming.adaptiveFormats || []).concat(streaming.formats || []);
+  var selected = null;
+  // Match the known-good project's exact order: itag 140 AAC, then 139 AAC.
+  [140, 139].some(function (wanted) {
+    selected = formats.find(function (format) {
+      return format && Number(format.itag) === wanted &&
+        typeof format.url === "string" && /^https?:\/\//i.test(format.url);
+    }) || null;
+    return !!selected;
   });
-  throw new Error("YouTube Music 没有返回可供 Listenify 预检的直接 MP4/AAC 音频地址。" +
-    (hlsClients.length ? "检测到 HLS 清单（" + hlsClients.join(",") + "），但它不是可直接探测的音频文件，已拒绝返回。" : "") +
-    " 其他客户端：" + failures.join("；") +
-    "。若所有客户端均无直链，通常是 YouTube 要求 PO Token 或签名解密。");
+
+  if (!selected) {
+    var audioTypes = formats.filter(function (format) {
+      return format && format.mimeType && /^audio\//i.test(format.mimeType);
+    }).map(function (format) { return String(format.mimeType).slice(0, 90); });
+    var cipherCount = formats.filter(function (format) {
+      return format && (format.signatureCipher || format.cipher);
+    }).length;
+    throw new Error("VISIONOS 已返回 player 响应，但没有 itag 140/139 直接 AAC 地址（formats=" +
+      formats.length + "，cipher=" + cipherCount + "，audio=" + audioTypes.slice(0, 6).join(",") +
+      "，HLS=" + (streaming.hlsManifestUrl ? "有" : "无") + "）。");
+  }
+
+  YTM_LAST_API_ENDPOINT = "player/VISIONOS";
+  return jsonify({
+    urls: [selected.url],
+    headers: [{
+      "User-Agent": ua,
+      "Origin": "https://www.youtube.com",
+      "Referer": "https://www.youtube.com/",
+      "X-Goog-Visitor-Id": visitorData
+    }]
+  });
 }
