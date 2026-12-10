@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
  * @description YouTube Music search, charts and direct audio stream resolver.
- * @version 1.2.4
+ * @version 1.2.5
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -292,6 +292,8 @@ async function ytmPlayerWithClient(videoId, client) {
   if (client.osName) clientContext.osName = client.osName;
   if (client.osVersion) clientContext.osVersion = client.osVersion;
   if (client.androidSdkVersion) clientContext.androidSdkVersion = client.androidSdkVersion;
+  if (client.deviceMake) clientContext.deviceMake = client.deviceMake;
+  if (client.deviceModel) clientContext.deviceModel = client.deviceModel;
   var body = {
     context: { client: clientContext },
     videoId: videoId,
@@ -597,6 +599,11 @@ async function getSongInfo(ext) {
   // Try several official YouTube player clients. Different tracks are exposed
   // to different clients; none of these requests uses an LX Music source.
   var clients = [
+    // YouTube Producer iOS client is documented to expose H.264 / mp4a formats
+    // without the ordinary web JS-player signature path. Prefer it for native iOS playback.
+    { name: "IOS_PRODUCER", version: "0.147.945", id: 92,
+      ua: "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+      osName: "iPhone", osVersion: "18.3.2", deviceMake: "Apple", deviceModel: "iPhone16,2" },
     // TV clients are tried first: they commonly expose ready-to-play HTTPS
     // audio URLs without the web GVS proof-of-origin token requirement.
     { name: "TVHTML5", version: "7.20260707.07.00", id: 7,
