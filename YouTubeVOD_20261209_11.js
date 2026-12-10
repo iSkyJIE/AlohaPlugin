@@ -65,7 +65,7 @@ function ytReq(url, options) {
 function ytBootstrap() {
   try {
     const html = ytReq(YT_ORIGIN + "/", {
-      headers: { "User-Agent": YT_UA, "Accept-Language": "en-US,en;q=0.9" },
+      headers: { "User-Agent": YT_UA, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8" },
       timeout: 15000
     });
     ytConfig.bootstrap = "ok";
@@ -90,8 +90,8 @@ function ytApi(endpoint, payload, client) {
   const clientContext = Object.assign({
     clientName: selected.name,
     clientVersion: clientVersion,
-    hl: "en",
-    gl: "US"
+    hl: "zh-CN",
+    gl: "CN"
   }, selected.context || {});
   if (ytConfig.visitorData) clientContext.visitorData = ytConfig.visitorData;
   const body = {
@@ -299,6 +299,8 @@ function ytCollectionList(data, kind) {
 
 function ytTokenFromContinuationItem(item) {
   if (!item || typeof item !== "object") return "";
+  const direct = item.continuationCommand;
+  if (direct && typeof direct.token === "string" && direct.token) return direct.token;
   const view = item.continuationItemViewModel;
   const viewCommand = view && view.continuationCommand && view.continuationCommand.innertubeCommand &&
     view.continuationCommand.innertubeCommand.continuationCommand;
@@ -306,13 +308,37 @@ function ytTokenFromContinuationItem(item) {
   const legacy = item.continuationItemRenderer;
   const legacyCommand = legacy && legacy.continuationEndpoint && legacy.continuationEndpoint.continuationCommand;
   if (legacyCommand && typeof legacyCommand.token === "string" && legacyCommand.token) return legacyCommand.token;
-  const direct = item.continuationEndpoint && item.continuationEndpoint.continuationCommand;
-  if (direct && typeof direct.token === "string" && direct.token) return direct.token;
-  const command = item.continuationCommand;
-  if (command && typeof command.token === "string" && command.token) return command.token;
+  const endpoint = item.continuationEndpoint && item.continuationEndpoint.continuationCommand;
+  if (endpoint && typeof endpoint.token === "string" && endpoint.token) return endpoint.token;
   const buttonCommand = item.button && item.button.buttonViewModel && item.button.buttonViewModel.onTap &&
     item.button.buttonViewModel.onTap.innertubeCommand && item.button.buttonViewModel.onTap.innertubeCommand.continuationCommand;
   return buttonCommand && typeof buttonCommand.token === "string" ? buttonCommand.token : "";
+}
+
+function ytFindContinuationTokenDeep(value) {
+  if (!value || typeof value !== "object") return "";
+  const direct = ytTokenFromContinuationItem(value);
+  if (direct) return direct;
+  if (Array.isArray(value)) {
+    for (let i = value.length - 1; i >= 0; i--) {
+      const token = ytFindContinuationTokenDeep(value[i]);
+      if (token) return token;
+    }
+  } else {
+    const preferred = ["continuationItemViewModel", "continuationItemRenderer", "continuationEndpoint", "continuationCommand", "button"];
+    for (let i = 0; i < preferred.length; i++) {
+      if (value[preferred[i]]) {
+        const token = ytFindContinuationTokenDeep(value[preferred[i]]);
+        if (token) return token;
+      }
+    }
+    const keys = Object.keys(value);
+    for (let i = keys.length - 1; i >= 0; i--) {
+      const token = ytFindContinuationTokenDeep(value[keys[i]]);
+      if (token) return token;
+    }
+  }
+  return "";
 }
 
 function ytIsVideoEntry(item) {
@@ -333,7 +359,7 @@ function ytContinuationToken(data) {
   }
   function inspectArray(items) {
     if (!Array.isArray(items) || !items.length) return;
-    const token = ytTokenFromContinuationItem(items[items.length - 1]);
+    const token = ytFindContinuationTokenDeep(items[items.length - 1]);
     if (!token) return;
     let videos = 0;
     for (let i = 0; i < items.length; i++) videos += countVideosDeep(items[i]);
@@ -362,13 +388,7 @@ function ytContinuationToken(data) {
   }
   // Last-resort compatibility for response variants without an exposed
   // video-list array. Prefer explicit continuation item structures.
-  let fallback = "";
-  ytWalk(data, function (node) {
-    if (!node || typeof node !== "object" || fallback) return false;
-    fallback = ytTokenFromContinuationItem(node);
-    return false;
-  }, []);
-  return fallback;
+  return ytFindContinuationTokenDeep(data);
 }
 
 function ytPage(data, page, list, scope, endpoint) {
@@ -406,24 +426,24 @@ function ytCategoryData(tid, pg, extend) {
     return ytApi("browse", { browseId: String(tid).slice(9) });
   }
   const categoryQueries = {
-    trending: "popular YouTube videos",
-    music: "official music videos",
-    gaming: "gaming videos",
-    movies: "movie trailers",
-    technology: "technology reviews and news",
-    sports: "sports highlights",
-    news: "latest news",
-    science: "science and space",
-    education: "educational documentaries",
-    comedy: "comedy sketches",
-    travel: "travel and destinations",
-    food: "cooking and food videos",
-    nature: "wildlife and nature",
-    live: "live streams",
-    podcasts: "podcast episodes",
-    animation: "animation shorts and films",
-    shorts: "popular YouTube Shorts",
-    howto: "how to tutorials"
+    trending: "中文热门视频",
+    music: "华语流行音乐 MV 中文歌曲",
+    gaming: "中文游戏实况 游戏攻略",
+    movies: "中文电影预告片",
+    technology: "中文科技数码评测 科技新闻",
+    sports: "中文体育赛事集锦 体育新闻",
+    news: "中文新闻 最新消息",
+    science: "中文科普 科学探索 太空",
+    education: "中文教育知识讲解 科普纪录片",
+    comedy: "中文搞笑短片 喜剧",
+    travel: "中国旅行 旅游风景 中文旅行视频",
+    food: "中文美食 烹饪教程",
+    nature: "中文自然纪录片 野生动物",
+    live: "中文直播",
+    podcasts: "中文播客 访谈",
+    animation: "中文动画 短片",
+    shorts: "中文 Shorts 热门短视频",
+    howto: "中文教程 技能教学"
   };
   return ytApi("search", { query: categoryQueries[String(tid)] || String(tid) });
 }
