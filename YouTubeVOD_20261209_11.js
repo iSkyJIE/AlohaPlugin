@@ -324,12 +324,19 @@ function ytIsVideoEntry(item) {
 
 function ytContinuationToken(data) {
   const candidates = [];
+  function countVideosDeep(value) {
+    if (!value || typeof value !== "object") return 0;
+    if (Array.isArray(value)) return value.reduce(function (sum, item) { return sum + countVideosDeep(item); }, 0);
+    let count = ytIsVideoEntry(value) ? 1 : 0;
+    Object.keys(value).forEach(function (key) { count += countVideosDeep(value[key]); });
+    return count;
+  }
   function inspectArray(items) {
     if (!Array.isArray(items) || !items.length) return;
     const token = ytTokenFromContinuationItem(items[items.length - 1]);
     if (!token) return;
     let videos = 0;
-    for (let i = 0; i < items.length; i++) if (ytIsVideoEntry(items[i])) videos++;
+    for (let i = 0; i < items.length; i++) videos += countVideosDeep(items[i]);
     candidates.push({ token: token, videos: videos, length: items.length });
   }
   function walk(value) {
