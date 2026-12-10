@@ -71,14 +71,33 @@ function ytmBrowseId(item) {
   var node = ytmFirst(item, function (x) {
     return x && x.browseEndpoint && x.browseEndpoint.browseId;
   });
-  return node ? node.browseEndpoint.browseId : "";
+  if (node) return node.browseEndpoint.browseId;
+
+  node = ytmFirst(item, function (x) {
+    return x && x.watchPlaylistEndpoint && x.watchPlaylistEndpoint.playlistId;
+  });
+  if (node) {
+    var playlistId = node.watchPlaylistEndpoint.playlistId;
+    return playlistId.indexOf("VL") === 0 ? playlistId : "VL" + playlistId;
+  }
+
+  node = ytmFirst(item, function (x) {
+    return x && x.watchEndpoint && x.watchEndpoint.playlistId;
+  });
+  if (node) {
+    var watchPlaylistId = node.watchEndpoint.playlistId;
+    return watchPlaylistId.indexOf("VL") === 0 ? watchPlaylistId : "VL" + watchPlaylistId;
+  }
+  return "";
 }
 
 function ytmRenderers(data) {
   return ytmWalk(data, function (x) {
-    return x && (x.musicResponsiveListItemRenderer || x.musicTwoRowItemRenderer);
+    return x && (x.musicResponsiveListItemRenderer ||
+      x.musicTwoRowItemRenderer || x.musicMultiRowListItemRenderer);
   }, []).map(function (x) {
-    return x.musicResponsiveListItemRenderer || x.musicTwoRowItemRenderer;
+    return x.musicResponsiveListItemRenderer ||
+      x.musicTwoRowItemRenderer || x.musicMultiRowListItemRenderer;
   });
 }
 
