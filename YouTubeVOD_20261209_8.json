@@ -1,0 +1,14 @@
+{
+  "sites": [
+    {
+      "key": "youtube-vod-v8",
+      "name": "YouTube 点播（搜索分类修复版）",
+      "type": 3,
+      "api": "./YouTubeVOD_20261209_8.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "ext": ""
+    }
+  ]
+}
