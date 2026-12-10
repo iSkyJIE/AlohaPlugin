@@ -1,0 +1,17 @@
+{
+  "sites": [
+    {
+      "key": "youtube-vod-v23",
+      "name": "YouTube 点播（完整播放列表）",
+      "type": 3,
+      "api": "./YouTubeVOD_20261210_23.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "ext": ""
+    }
+  ],
+  "site": "youtube-vod-v23",
+  "name": "YouTube 点播（完整播放列表）",
+  "api": "./YouTubeVOD_20261210_23.js"
+}
