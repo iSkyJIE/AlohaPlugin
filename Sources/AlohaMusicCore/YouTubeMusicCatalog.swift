@@ -198,7 +198,9 @@ private actor YouTubeMusicSession {
         let formats = data["streamingData"]?["adaptiveFormats"]?.array ?? []
         let audio = formats.compactMap { format -> (JSONValue, URL, Int)? in
             let mime = format["mimeType"]?.string ?? ""
-            guard mime.hasPrefix("audio/"),
+            // AVPlayer on iOS needs an audio container it can decode; do not pick Opus/WebM
+            // merely because its advertised bitrate is higher.
+            guard mime.lowercased().hasPrefix("audio/mp4"), mime.contains("mp4a"),
                   let address = format["url"]?.string,
                   let streamURL = URL(string: address),
                   ["http", "https"].contains(streamURL.scheme?.lowercased() ?? "") else { return nil }
