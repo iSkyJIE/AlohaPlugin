@@ -1,0 +1,420 @@
+/*!
+ * @name YouTube
+ * @description Public YouTube video catalog, search, channels, playlists and direct playback.
+ * @version 1.0.7-search-backed-categories
+ * @author Aloha
+ *
+ * Yingxia / tvbox-silicon JavaScript spider (QuickJS compatible).
+ * Only public, directly playable streams are returned. No login, DRM or signature bypass.
+ */
+
+const YT_ORIGIN = "https://www.youtube.com";
+const YT_API = "https://youtubei.googleapis.com/youtubei/v1/";
+const YT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const YT_DEFAULT_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
+let ytConfig = { key: YT_DEFAULT_KEY, version: "2.20260708.00.00", sts: 0, visitorData: "", bootstrap: "not-run", bootstrapLength: 0 };
+let ytLastError = "";
+
+function ytText(value) {
+  if (value == null) return "";
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map(ytText).join("");
+  if (typeof value === "object") {
+    if (value.simpleText) return value.simpleText;
+    if (typeof value.content === "string") return value.content;
+    if (Array.isArray(value.runs)) return value.runs.map(function (x) { return x.text || ""; }).join("");
+  }
+  return "";
+}
+
+function ytWalk(value, predicate, out) {
+  out = out || [];
+  if (!value || typeof value !== "object") return out;
+  if (predicate(value)) out.push(value);
+  if (Array.isArray(value)) value.forEach(function (x) { ytWalk(x, predicate, out); });
+  else Object.keys(value).forEach(function (key) { ytWalk(value[key], predicate, out); });
+  return out;
+}
+
+function ytFirst(value, predicate) {
+  const found = ytWalk(value, predicate, []);
+  return found.length ? found[0] : null;
+}
+
+function ytReq(url, options) {
+  const response = req(url, options || {});
+  if (!response || Number(response.code || 0) < 200 || Number(response.code || 0) >= 300) {
+    const status = Number(response && response.code || 0);
+    let detail = response && response.content != null ? String(response.content) : "";
+    try {
+      const parsed = JSON.parse(detail);
+      if (parsed && parsed.error) {
+        detail = String(parsed.error.message || detail);
+        if (Array.isArray(parsed.error.errors) && parsed.error.errors.length) {
+          detail += " [" + parsed.error.errors.map(function (x) { return x.reason || x.message || ""; }).filter(Boolean).join(", ") + "]";
+        }
+      }
+    } catch (_) {}
+    if (detail.length > 700) detail = detail.slice(0, 700);
+    throw new Error("[YouTubeVOD 20261209.8] YouTube HTTP " + status + " for " + url.split("?")[0] +
+      (detail ? ": " + detail : " (empty response body)"));
+  }
+  return response.content == null ? "" : response.content;
+}
+
+function ytBootstrap() {
+  try {
+    const html = ytReq(YT_ORIGIN + "/", {
+      headers: { "User-Agent": YT_UA, "Accept-Language": "en-US,en;q=0.9" },
+      timeout: 15000
+    });
+    ytConfig.bootstrap = "ok";
+    ytConfig.bootstrapLength = html.length;
+    const key = html.match(/"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"/) || html.match(/"innertubeApiKey"\s*:\s*"([^"]+)"/);
+    const version = html.match(/"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/) || html.match(/"INNERTUBE_CONTEXT_CLIENT_VERSION"\s*:\s*"([^"]+)"/);
+    const sts = html.match(/"signatureTimestamp"\s*:\s*(\d+)/);
+    const visitor = html.match(/"visitorData"\s*:\s*"([^"]+)"/);
+    if (visitor) ytConfig.visitorData = visitor[1];
+    if (key) ytConfig.key = key[1];
+    if (version && /^\d+(?:\.\d+)+$/.test(version[1])) ytConfig.version = version[1];
+    if (sts) ytConfig.sts = Number(sts[1]);
+  } catch (error) {
+    ytConfig.bootstrap = "fallback";
+    ytLastError = "YouTube page bootstrap unavailable; using fallback client metadata: " + String(error);
+  }
+}
+
+function ytApi(endpoint, payload, client) {
+  const selected = client || { name: "WEB", version: ytConfig.version, id: "1" };
+  const clientVersion = selected.version || ytConfig.version;
+  const clientContext = {
+    clientName: selected.name,
+    clientVersion: clientVersion,
+    hl: "en",
+    gl: "US",
+    utcOffsetMinutes: 0,
+    clientScreen: "WATCH_FULL_SCREEN",
+    osName: "Windows",
+    osVersion: "10.0",
+    platform: "DESKTOP"
+  };
+  if (ytConfig.visitorData) clientContext.visitorData = ytConfig.visitorData;
+  const body = {
+    context: {
+      request: { internalExperimentFlags: [], useSsl: true },
+      client: clientContext,
+      user: { lockedSafetyMode: false }
+    }
+  };
+  Object.keys(payload || {}).forEach(function (key) { body[key] = payload[key]; });
+  if (ytConfig.sts > 0 && endpoint === "player") {
+    body.playbackContext = { contentPlaybackContext: { signatureTimestamp: ytConfig.sts } };
+  }
+  const requestUrl = YT_API + endpoint + "?key=" + encodeURIComponent(ytConfig.key || YT_DEFAULT_KEY) + "&prettyPrint=false";
+  let text;
+  try {
+    text = ytReq(requestUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": selected.ua || YT_UA,
+        "Origin": YT_ORIGIN,
+        "Referer": YT_ORIGIN + "/",
+        "X-YouTube-Client-Name": String(selected.id || "1"),
+        "X-YouTube-Client-Version": clientVersion,
+        "Accept-Language": "en-US,en;q=0.9"
+      },
+      body: JSON.stringify(body),
+      timeout: 20000
+    });
+  } catch (error) {
+    const id = payload && payload.browseId ? String(payload.browseId) :
+      (payload && payload.videoId ? "videoId-present" : (payload && payload.query ? "search-query-present" : "none"));
+    throw new Error(String(error && error.message || error) +
+      " [client=" + selected.name + "/" + clientVersion +
+      "; bootstrap=" + ytConfig.bootstrap +
+      "; homepageBytes=" + ytConfig.bootstrapLength +
+      "; apiKey=present" +
+      "; visitorData=" + (ytConfig.visitorData ? "present" : "missing") +
+      "; payload=" + id + "]");
+  }
+  let data;
+  try { data = JSON.parse(text); }
+  catch (_) { throw new Error("YouTube " + endpoint + " returned invalid JSON"); }
+  if (data && data.error) throw new Error("YouTube " + endpoint + ": " + String(data.error.message || "API error"));
+  return data;
+}
+
+function ytThumb(item, videoId) {
+  let entries = [];
+  ytWalk(item, function (node) {
+    if (Array.isArray(node.thumbnails)) {
+      node.thumbnails.forEach(function (x) {
+        if (x && typeof x.url === "string") entries.push({ url: x.url, width: Number(x.width || 0), height: Number(x.height || 0) });
+      });
+    }
+    return false;
+  }, []);
+  entries.sort(function (a, b) { return b.width * b.height - a.width * a.height; });
+  return entries.length ? entries[0].url : (videoId ? "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg" : "");
+}
+
+function ytVideoRenderer(node) {
+  const r = node && (node.videoRenderer || node.gridVideoRenderer || node.compactVideoRenderer || node.playlistVideoRenderer);
+  const lockup = node && (node.lockupViewModel ||
+    (node.richItemRenderer && node.richItemRenderer.content && node.richItemRenderer.content.lockupViewModel) ||
+    (node.richGridRenderer && node.richGridRenderer.content && node.richGridRenderer.content.lockupViewModel));
+  if (lockup && lockup.contentType === "LOCKUP_CONTENT_TYPE_VIDEO") {
+    const metadata = lockup.metadata && lockup.metadata.lockupMetadataViewModel || {};
+    const image = lockup.contentImage && lockup.contentImage.thumbnailViewModel && lockup.contentImage.thumbnailViewModel.image;
+    const sources = image && Array.isArray(image.sources) ? image.sources : [];
+    const source = sources.length ? sources.slice().sort(function (a, b) {
+      return Number(b.width || 0) - Number(a.width || 0);
+    })[0] : null;
+    const id = lockup.contentId || "";
+    if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
+    const title = ytText(metadata.title) || ytText(lockup.title) || "YouTube video";
+    const rows = metadata.metadata && metadata.metadata.contentMetadataViewModel &&
+      metadata.metadata.contentMetadataViewModel.metadataRows || [];
+    const owner = rows.length && rows[0].metadataParts && rows[0].metadataParts.length
+      ? ytText(rows[0].metadataParts[0].text) : "";
+    const overlays = lockup.contentImage && lockup.contentImage.thumbnailViewModel &&
+      lockup.contentImage.thumbnailViewModel.overlays || [];
+    let duration = "";
+    ytWalk(overlays, function (x) {
+      if (x && x.thumbnailBadgeViewModel && x.thumbnailBadgeViewModel.text && !duration) {
+        duration = ytText(x.thumbnailBadgeViewModel.text);
+      }
+      return false;
+    }, []);
+    return {
+      vod_id: id, vod_name: title,
+      vod_pic: source && source.url || "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg",
+      vod_remarks: duration, vod_actor: owner, vod_director: ""
+    };
+  }
+  if (!r) return null;
+  const id = r.videoId || "";
+  if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
+  const title = ytText(r.title) || ytText(r.headline) || "YouTube video";
+  const owner = ytText(r.ownerText) || ytText(r.shortBylineText) || ytText(r.longBylineText);
+  const duration = ytText(r.lengthText) || ytText(r.thumbnailOverlays && r.thumbnailOverlays[0] && r.thumbnailOverlays[0].thumbnailOverlayTimeStatusRenderer && r.thumbnailOverlays[0].thumbnailOverlayTimeStatusRenderer.text);
+  const channel = ytFirst(r, function (x) { return x && x.browseEndpoint && /^UC/.test(x.browseEndpoint.browseId || ""); });
+  return {
+    vod_id: id,
+    vod_name: title,
+    vod_pic: ytThumb(r, id),
+    vod_remarks: duration,
+    vod_actor: owner,
+    vod_director: channel ? ytText(channel) : ""
+  };
+}
+
+function ytVideoList(data) {
+  const nodes = ytWalk(data, function (x) {
+    return x && (x.videoRenderer || x.gridVideoRenderer || x.compactVideoRenderer || x.playlistVideoRenderer ||
+      x.lockupViewModel || (x.richItemRenderer && x.richItemRenderer.content && x.richItemRenderer.content.lockupViewModel) ||
+      (x.richGridRenderer && x.richGridRenderer.content && x.richGridRenderer.content.lockupViewModel));
+  }, []);
+  const seen = {};
+  const list = [];
+  nodes.forEach(function (node) {
+    const item = ytVideoRenderer(node);
+    if (item && !seen[item.vod_id]) { seen[item.vod_id] = true; list.push(item); }
+  });
+  return list;
+}
+
+function ytCollectionList(data, kind) {
+  const nodes = ytWalk(data, function (x) {
+    return x && (kind === "channel" ? x.channelRenderer : x.playlistRenderer);
+  }, []);
+  const seen = {};
+  return nodes.map(function (node) {
+    const item = kind === "channel" ? node.channelRenderer : node.playlistRenderer;
+    const id = kind === "channel" ? item.channelId : item.playlistId;
+    if (!id || seen[id]) return null;
+    seen[id] = true;
+    const title = ytText(item.title) || (kind === "channel" ? "YouTube channel" : "YouTube playlist");
+    return {
+      vod_id: kind + ":" + id,
+      vod_name: title,
+      vod_pic: ytThumb(item, ""),
+      vod_remarks: kind === "channel" ? ytText(item.videoCountText) : ytText(item.videoCountShortText),
+      vod_actor: ytText(item.shortBylineText),
+      vod_content: kind === "channel" ? ytText(item.subscriberCountText) : ""
+    };
+  }).filter(Boolean);
+}
+
+function ytPage(data, page, list, scope, endpoint) {
+  const continuation = ytFirst(data, function (x) {
+    return x && x.continuationItemRenderer && x.continuationItemRenderer.continuationEndpoint &&
+      x.continuationItemRenderer.continuationEndpoint.continuationCommand;
+  });
+  const token = continuation && continuation.continuationItemRenderer.continuationEndpoint.continuationCommand.token;
+  if (token) local.set("youtube-vod", scope + ":" + (Number(page || 1) + 1), JSON.stringify({ token: token, endpoint: endpoint }));
+  return JSON.stringify({
+    page: Number(page || 1),
+    pagecount: token ? Number(page || 1) + 1 : Number(page || 1),
+    limit: list.length,
+    total: list.length,
+    list: list
+  });
+}
+
+function ytContinuation(token) {
+  return ytApi("browse", { continuation: token });
+}
+
+function ytCategoryData(tid, pg, extend) {
+  const page = Math.max(1, Number(pg || 1));
+  const extra = extend || {};
+  if (extra.continuation) return ytContinuation(extra.continuation);
+  const saved = page > 1 ? local.get("youtube-vod", "category:" + tid + ":" + page) : "";
+  if (saved) {
+    try { const state = JSON.parse(saved); return ytApi(state.endpoint || "browse", { continuation: state.token }); } catch (_) {}
+  }
+  if (String(tid).indexOf("search:") === 0) {
+    return ytApi("search", { query: String(tid).slice(7) });
+  }
+  if (String(tid).indexOf("channel:") === 0) {
+    return ytApi("browse", { browseId: String(tid).slice(8) });
+  }
+  if (String(tid).indexOf("playlist:") === 0) {
+    return ytApi("browse", { browseId: String(tid).slice(9) });
+  }
+  const categoryQueries = {
+    trending: "popular YouTube videos",
+    music: "official music videos",
+    gaming: "gaming videos",
+    movies: "movie trailers"
+  };
+  return ytApi("search", { query: categoryQueries[String(tid)] || String(tid) });
+}
+
+async function init(ext) {
+  ytBootstrap();
+}
+
+async function home(filter) {
+  return JSON.stringify({
+    class: [
+      { type_id: "trending", type_name: "推荐视频" },
+      { type_id: "music", type_name: "音乐视频" },
+      { type_id: "gaming", type_name: "游戏视频" },
+      { type_id: "movies", type_name: "电影预告" }
+    ],
+    filters: {}
+  });
+}
+
+async function homeVod() {
+  const data = ytApi("browse", { browseId: "FEwhat_to_watch" });
+  return JSON.stringify({ list: ytVideoList(data).slice(0, 30) });
+}
+
+async function category(tid, pg, filter, extend) {
+  const data = ytCategoryData(tid, pg, extend);
+  const list = ytVideoList(data);
+  return ytPage(data, pg, list, "category:" + tid, "browse");
+}
+
+async function search(wd, quick, pg) {
+  const query = String(wd || "").trim();
+  if (!query) return JSON.stringify({ list: [] });
+  const page = Math.max(1, Number(pg || 1));
+  const kind = query.indexOf("channel:") === 0 ? "channel" : (query.indexOf("playlist:") === 0 ? "playlist" : "video");
+  const term = kind === "video" ? query : query.slice(kind.length + 1);
+  let data;
+  const saved = page > 1 ? local.get("youtube-vod", "search:" + page) : "";
+  const params = kind === "channel" ? "EgIQAg==" : (kind === "playlist" ? "EgIQAw==" : "");
+  if (saved) {
+    try { const state = JSON.parse(saved); data = ytApi("search", { continuation: state.token }); } catch (_) { data = ytApi("search", { query: term, ...(params ? { params: params } : {}) }); }
+  } else data = ytApi("search", { query: term, ...(params ? { params: params } : {}) });
+  const list = kind === "video" ? ytVideoList(data) : ytCollectionList(data, kind);
+  return ytPage(data, page, list, "search", "search");
+}
+
+async function detail(id) {
+  const identity = String(id || "").split("~")[0];
+  if (identity.indexOf("channel:") === 0 || identity.indexOf("playlist:") === 0) {
+    const kind = identity.indexOf("channel:") === 0 ? "channel" : "playlist";
+    const rawId = identity.slice(kind.length + 1);
+    const browseId = kind === "playlist" && rawId.indexOf("VL") !== 0 ? "VL" + rawId : rawId;
+    const data = ytApi("browse", { browseId: browseId });
+    const videos = ytVideoList(data).slice(0, 100);
+    const titleNode = ytFirst(data, function (x) { return x && x.title && (x.title.simpleText || x.title.runs); });
+    const title = titleNode ? ytText(titleNode.title) : (kind === "channel" ? "YouTube channel" : "YouTube playlist");
+    const metadata = ytFirst(data, function (x) { return x && x.description && (x.description.simpleText || x.description.runs); });
+    const playUrl = videos.map(function (v) { return v.vod_name.replace(/[$#]/g, " ") + "$" + v.vod_id; }).join("#");
+    return JSON.stringify({ list: [{
+      vod_id: identity, vod_name: title, vod_pic: videos.length ? videos[0].vod_pic : "",
+      vod_content: metadata ? ytText(metadata.description) : "",
+      vod_play_from: "YouTube", vod_play_url: playUrl
+    }] });
+  }
+  const videoId = identity;
+  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) throw new Error("Invalid YouTube video ID");
+  const data = ytApi("player", { videoId: videoId, contentCheckOk: true, racyCheckOk: true });
+  const details = data.videoDetails || {};
+  const status = data.playabilityStatus || {};
+  const title = details.title || "YouTube video";
+  const thumbnail = ytThumb(data, videoId);
+  const duration = Number(details.lengthSeconds || 0);
+  const description = details.shortDescription || "";
+  return JSON.stringify({
+    list: [{
+      vod_id: videoId, vod_name: title, vod_pic: thumbnail,
+      vod_remarks: duration ? (Math.floor(duration / 60) + ":" + String(duration % 60).padStart(2, "0")) : "",
+      vod_content: description, vod_actor: details.author || "", vod_director: "",
+      vod_play_from: "YouTube", vod_play_url: "播放视频$" + videoId,
+      vod_tag: status.status === "OK" ? "可播放" : (status.reason || status.status || "待解析")
+    }]
+  });
+}
+
+function ytChooseDirect(data) {
+  const streaming = data && data.streamingData || {};
+  const formats = (streaming.formats || []).concat(streaming.adaptiveFormats || []);
+  const candidates = formats.filter(function (f) {
+    return f && typeof f.url === "string" && /^https?:\/\//i.test(f.url) &&
+      String(f.mimeType || "").indexOf("video/mp4") === 0 &&
+      String(f.mimeType || "").indexOf("codecs=") >= 0 &&
+      (f.audioQuality || /audio\/mp4/.test(f.mimeType));
+  });
+  candidates.sort(function (a, b) {
+    return Number(b.height || 0) - Number(a.height || 0) || Number(b.bitrate || 0) - Number(a.bitrate || 0);
+  });
+  if (candidates.length) return candidates[0].url;
+  if (streaming.hlsManifestUrl && /^https?:\/\//i.test(streaming.hlsManifestUrl)) return streaming.hlsManifestUrl;
+  return "";
+}
+
+async function play(flag, id, flags) {
+  const videoId = String(id || "").split("~")[0];
+  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) throw new Error("Invalid YouTube video ID");
+  const clients = [
+    { name: "WEB", id: "1", version: ytConfig.version, ua: YT_UA },
+    { name: "ANDROID", id: "3", version: "19.09.37", ua: "com.google.android.youtube/19.09.37 (Linux; U; Android 14) gzip" }
+  ];
+  let failures = [];
+  for (let i = 0; i < clients.length; i++) {
+    try {
+      const data = ytApi("player", { videoId: videoId, contentCheckOk: true, racyCheckOk: true }, clients[i]);
+      const status = data.playabilityStatus || {};
+      if (status.status && status.status !== "OK") {
+        failures.push(clients[i].name + ": " + (status.reason || status.status));
+        continue;
+      }
+      const url = ytChooseDirect(data);
+      if (url) return JSON.stringify({ parse: 0, url: url, header: { "User-Agent": clients[i].ua, "Referer": YT_ORIGIN + "/" } });
+      failures.push(clients[i].name + ": no directly usable MP4/HLS stream (cipher/SABR-only response)");
+    } catch (error) {
+      failures.push(clients[i].name + ": " + String(error && error.message || error));
+    }
+  }
+  throw new Error("YouTube 暂未提供此视频可直接播放的媒体流。未绕过签名、PO Token 或 SABR 限制。 " + failures.join(" | "));
+}
+
+export default { init: init, home: home, homeVod: homeVod, category: category, detail: detail, search: search, play: play };
