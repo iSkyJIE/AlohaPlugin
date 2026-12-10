@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
  * @description YouTube Music search, charts and direct audio stream resolver.
- * @version 1.2.8
+ * @version 1.2.9
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -75,26 +75,47 @@ function ytmThumbnail(item) {
 }
 
 function ytmDuration(item) {
-  var matches = ytmWalk(item, function (x) {
-    return x && typeof x.text === "string" && /^\d{1,2}:\d{2}(:\d{2})?$/.test(x.text);
-  }, []);
-  return matches.length ? matches[matches.length - 1].text : "";
+  var valid = /^\d{1,2}:\d{2}(:\d{2})?$/;
+  // Prefer YouTube Music's explicit fixed duration column. Avoid recursively
+  // selecting an unrelated timestamp from nested controls or metadata.
+  var fixed = item && item.fixedColumns;
+  if (Array.isArray(fixed)) {
+    for (var i = 0; i < fixed.length; i++) {
+      var renderer = fixed[i] && fixed[i].musicResponsiveListItemFixedColumnRenderer;
+      var text = renderer ? ytmText(renderer.text).trim() : "";
+      if (valid.test(text)) return text;
+    }
+  }
+  var direct = [item && item.lengthText, item && item.durationText];
+  for (var j = 0; j < direct.length; j++) {
+    var directText = ytmText(direct[j]).trim();
+    if (valid.test(directText)) return directText;
+  }
+  var columns = item && item.flexColumns;
+  if (Array.isArray(columns)) {
+    for (var k = columns.length - 1; k >= 0; k--) {
+      var column = columns[k] && columns[k].musicResponsiveListItemFlexColumnRenderer;
+      var columnText = column ? ytmText(column.text).trim() : "";
+      if (valid.test(columnText)) return columnText;
+    }
+  }
+  return "";
 }
 
 function ytmVideoId(item) {
+  // A playlist row's explicit video ID is more reliable than an arbitrary
+  // nested watchEndpoint belonging to another renderer/control.
+  if (item && item.playlistItemData && /^[A-Za-z0-9_-]{11}$/.test(item.playlistItemData.videoId || "")) {
+    return item.playlistItemData.videoId;
+  }
+  if (item && item.navigationEndpoint && item.navigationEndpoint.watchEndpoint &&
+      /^[A-Za-z0-9_-]{11}$/.test(item.navigationEndpoint.watchEndpoint.videoId || "")) {
+    return item.navigationEndpoint.watchEndpoint.videoId;
+  }
   var node = ytmFirst(item, function (x) {
-    return x && x.watchEndpoint && x.watchEndpoint.videoId;
+    return x && x.watchEndpoint && /^[A-Za-z0-9_-]{11}$/.test(x.watchEndpoint.videoId || "");
   });
   if (node) return node.watchEndpoint.videoId;
-  node = ytmFirst(item, function (x) {
-    return x && x.playlistItemData && x.playlistItemData.videoId;
-  });
-  if (node) return node.playlistItemData.videoId;
-  node = ytmFirst(item, function (x) {
-    return x && x.navigationEndpoint && x.navigationEndpoint.watchEndpoint &&
-      x.navigationEndpoint.watchEndpoint.videoId;
-  });
-  if (node) return node.navigationEndpoint.watchEndpoint.videoId;
   node = ytmFirst(item, function (x) {
     return x && typeof x.videoId === "string" && /^[A-Za-z0-9_-]{11}$/.test(x.videoId);
   });
@@ -739,30 +760,14 @@ async function getSongInfo(ext) {
   var formats = (streaming.adaptiveFormats || []).concat(streaming.formats || []);
   var audioURL = "";
 
-  // Match the working YTPlaylistPlugin: HLS audio rendition first.
-  // Listenify's AVFoundation inspector can inspect an HLS media playlist;
-  // the previous 1.2.6 implementation incorrectly forced progressive MP4.
-  if (streaming.hlsManifestUrl) {
-    try {
-      var manifestResponse = await $fetch.get(streaming.hlsManifestUrl, {
-        headers: { "User-Agent": ua, "Accept": "*/*" }
-      });
-      var manifestText = ytmResponseText(manifestResponse);
-      var manifestStatus = Number(manifestResponse && (manifestResponse.statusCode || manifestResponse.status) || 0);
-      if (manifestText && (!manifestStatus || (manifestStatus >= 200 && manifestStatus < 300))) {
-        audioURL = ytmHLSAudioPlaylist(manifestText, streaming.hlsManifestUrl);
-      }
-      if (!audioURL) {
-        $print("YTM HLS master unavailable or has no audio rendition; falling back to AAC.");
-      }
-    } catch (hlsError) {
-      $print("YTM HLS manifest request failed; falling back to AAC: " +
-        String(hlsError && hlsError.message || hlsError).slice(0, 140));
-    }
+  // Give the host the HLS master, not a child audio playlist. Its AVFoundation
+  // inspector can resolve the master and retain the rendition/group metadata.
+  if (typeof streaming.hlsManifestUrl === "string" &&
+      (streaming.hlsManifestUrl.indexOf("https://") === 0 ||
+       streaming.hlsManifestUrl.indexOf("http://") === 0)) {
+    audioURL = streaming.hlsManifestUrl;
   }
 
-  // Progressive AAC is the same fallback used by YTPlaylistPlugin,
-  // not the preferred source (itag 140 first, then 139).
   if (!audioURL) {
     [140, 139].some(function (wanted) {
       var selected = formats.find(function (format) {
@@ -787,9 +792,7 @@ async function getSongInfo(ext) {
   }
 
   YTM_LAST_API_ENDPOINT = "player/VISIONOS";
-  // Match YTPlaylistPlugin's native AVPlayer path: it resolves the
-  // HLS rendition with a User-Agent on the manifest request, then plays
-  // the media URL without forwarding Origin/Referer/visitorData headers.
-  // Let Listenify and AVFoundation use their normal request headers too.
+  // Let Listenify and AVFoundation resolve the HLS master with their
+  // normal request headers; do not forward player-session headers.
   return jsonify({ urls: [audioURL] });
 }
