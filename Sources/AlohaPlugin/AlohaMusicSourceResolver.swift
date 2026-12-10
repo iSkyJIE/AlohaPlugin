@@ -31,6 +31,15 @@ actor AlohaMusicSourceResolver {
     private let subscriptionURL = URL(string: "https://bright-harbor.pages.dev/v1/tvbox.json")!
 
     func resolve(_ track: MusicTrack) async throws -> ResolvedMusicStream {
+        // YouTube is the native primary provider: do not require the optional TVBox subscription
+        // to be available before attempting the track's own audio stream.
+        if let videoID = track.ids[.youtube] {
+            do { return try await YouTubeMusicCatalog.resolveAudio(videoID: videoID) }
+            catch {
+                // A merged track may still have an explicitly available supplementary catalog ID.
+                if track.ids.count == 1 { throw error }
+            }
+        }
         let source = try await loadSource()
         let preferences = UserDefaults.standard
         let keys = preferences.dictionary(forKey: "musicProviderKeys") as? [String: String] ?? [:]
