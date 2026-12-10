@@ -1,7 +1,7 @@
 /*!
  * @name YouTube Music
  * @description YouTube Music search, charts and direct audio stream resolver.
- * @version 1.0.6
+ * @version 1.0.7
  * @author Aloha
  *
  * Listenify / XPTV music-extension format used by Yingxia (tvbox-silicon).
@@ -307,19 +307,40 @@ async function search(ext) {
   return jsonify({ list: await ytmSearch(query, type) });
 }
 
+function ytmDiagnosticList(error) {
+  var message = error && error.message ? error.message : String(error || "未知错误");
+  message = message.slice(0, 220);
+  return jsonify({
+    list: [{
+      id: "ytm-diagnostic",
+      name: "YouTube Music 加载诊断：" + message,
+      title: "YouTube Music 加载诊断：" + message,
+      artist: { name: "请将此行错误文字反馈给扩展开发者" },
+      duration: 0,
+      cover: "https://music.youtube.com/img/favicon_144.png",
+      ext: { diagnostic: true }
+    }]
+  });
+}
+
 async function getSongs(ext) {
   var args = argsify(ext);
   var nested = args.ext && typeof args.ext === "object" ? args.ext : {};
   var query = args.query || nested.query || "";
-  if (query) {
-    var songs = await ytmSearchSongs(query);
-    return jsonify({ list: songs });
+  try {
+    if (query) {
+      var songs = await ytmSearchSongs(query);
+      return jsonify({ list: songs });
+    }
+    var browseId = args.browseId || nested.browseId;
+    if (!browseId) return jsonify({ list: [] });
+    var data = await ytmApi("browse", { browseId: browseId });
+    var tracks = ytmRenderers(data).map(ytmSong).filter(Boolean);
+    if (!tracks.length) throw new Error("browse 响应中没有识别到歌曲行；HTTP=" + (YTM_LAST_API_STATUS || "未知"));
+    return jsonify({ list: tracks });
+  } catch (error) {
+    return ytmDiagnosticList(error);
   }
-  var browseId = args.browseId || nested.browseId;
-  if (!browseId) return jsonify({ list: [] });
-  var data = await ytmApi("browse", { browseId: browseId });
-  var tracks = ytmRenderers(data).map(ytmSong).filter(Boolean);
-  return jsonify({ list: tracks });
 }
 
 async function getPlaylists(ext) {
