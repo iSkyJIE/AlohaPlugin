@@ -36,3 +36,29 @@ The dedicated music UI owns recommendations, search, track/artist/album/playlist
 ## Implementation note
 
 The current music-port scaffold contains QQ/NetEase/Migu/Kuwo catalogs and a configurable `tvbox-music.json` resolver, but no first-class YouTube catalog is wired into `MusicSearchModel` yet. This is an implementation task, not an already completed capability. Device validation must be reported separately from static or fixture tests.
+
+
+## Integration boundary confirmed during code audit
+
+The existing music core already provides the right extension point: `MusicCatalogSource` supplies paged track search, while `MusicCollectionSource` supplies album/playlist search and collection tracks. `MusicSearchModel` fans out across catalogs and merges by `MusicPlatform`; therefore YouTube must be represented as a first-class platform and its catalog must be registered first. The current default list is still QQ, NetEase, Migu and Kuwo, so the YouTube-first behavior is not implemented yet.
+
+Keep discovery and playback as separate adapters:
+
+- **YouTube Music catalog adapter:** use the YouTube Music InnerTube search/browse response shapes to build `MusicTrack` and `MusicCollection` values. Parse music-specific renderers first (songs, artists, albums, playlists and mixes). A regular YouTube search may be a fallback for official audio, Topic uploads, music videos and user playlists, but must not replace a failed Music search with arbitrary videos.
+- **YouTube audio resolver:** accept the YouTube video ID stored on the track and return a short-lived `ResolvedMusicStream`. Reuse the already device-validated VOD playback request profile only for this player step; do not reuse the VOD category/search UI as the music catalog.
+- **Session/bootstrap:** preserve the proven VOD homepage bootstrap fields (API key, client version and visitorData) and pass visitorData consistently. The validated player profile is VISIONOS client name 101, client version 1.02, with the tested playback context. Treat this as a compatibility profile, not a permanent YouTube API guarantee.
+- **Audio-only selection:** choose an audio-capable adaptive format (audio MIME type / codec, no video track) from `streamingData.adaptiveFormats`. Do not select a combined video+audio MP4 merely because it happens to contain AAC. Carry required request headers with the resolved stream, and never log signed URLs or query strings.
+- **Playback quality:** YouTube streams are not to be labeled lossless. Report only codec/bitrate/sample-rate data actually verified by the existing music prober. The resolver's claimed quality is not evidence.
+- **Playlists:** preserve the actual YouTube playlist ID and title. Keep continuation tokens per collection/page and load incrementally; do not reuse the VOD plugin's fake episode/random-play entry. Shuffle belongs to the music queue.
+- **Priority:** YouTube must remain first in catalog ordering and playback candidates. Supplementary catalogs may enrich a YouTube track or offer an explicitly identified fallback, but must not merge a different recording into it solely because title and artist text match.
+
+## Implementation sequence
+
+1. Add YouTube as a first-class `MusicPlatform` and audit all exhaustive switches, raw-value persistence and custom subscription resolver mappings.
+2. Implement and fixture-test the YouTube Music InnerTube parsers independently of networking.
+3. Add the YouTube catalog to the default catalog list and verify that YouTube-first ordering survives incremental search results and cross-catalog merging.
+4. Add the audio-only stream resolver using the validated VISIONOS player request profile; test format selection against saved, sanitized response fixtures.
+5. Add playlist/album collection adapters with continuation and incremental loading.
+6. Connect resolved audio to the existing AVFoundation player, then run live-network and physical-device checks separately.
+
+No live-network or physical-device validation is implied by this design note.
