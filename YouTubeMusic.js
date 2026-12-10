@@ -139,10 +139,10 @@ function ytmCollection(item, kind) {
 }
 
 function ytmSearchFilter(type) {
-  if (type === "song") return "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D";
-  if (type === "album") return "EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D";
-  if (type === "artist") return "EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D";
-  if (type === "playlist") return "EgWKAQIoAWoKEAkQChAFEAMQBA%3D%3D";
+  if (type === "song") return "EgWKAQIIAWoKEAkQBRAKEAMQBA==";
+  if (type === "album") return "EgWKAQIYAWoKEAkQChAFEAMQBA==";
+  if (type === "artist") return "EgWKAQIgAWoKEAkQChAFEAMQBA==";
+  if (type === "playlist") return "EgWKAQIoAWoKEAkQChAFEAMQBA==";
   return "";
 }
 
