@@ -607,8 +607,7 @@ async function search(wd, quick, pg) {
   if (!query) return JSON.stringify({ list: [] });
   // Accept a pasted public YouTube playlist URL directly, without requiring
   // the user to prefix the query with "playlist:" or search by its title.
-  const playlistUrlMatch = query.match(/[?&]list=([^&#]+)/i) ||
-    query.match(/youtube\\.com\\/playlist\\/([^?&#]+)/i);
+  const playlistUrlMatch = query.match(/[?&]list=([^&#]+)/i);
   if (playlistUrlMatch) {
     let playlistId = playlistUrlMatch[1];
     try { playlistId = decodeURIComponent(playlistId); } catch (_) {}
