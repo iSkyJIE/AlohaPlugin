@@ -322,67 +322,125 @@ async function ytmSearchSongs(query) {
 
 
 function ytmParseInitialData(html) {
-  var marker = "ytInitialData";
-  var markerIndex = html.indexOf(marker);
-  if (markerIndex < 0) throw new Error("频道页面没有公开的 ytInitialData。");
-  var start = html.indexOf("{", markerIndex + marker.length);
-  if (start < 0) throw new Error("频道页面缺少初始化数据。");
-  var depth = 0, inString = false, escaped = false;
-  for (var i = start; i < html.length; i++) {
-    var ch = html.charAt(i);
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === "\\") escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') inString = true;
-    else if (ch === "{") depth++;
-    else if (ch === "}") {
-      depth--;
-      if (depth === 0) return JSON.parse(html.slice(start, i + 1));
+  var markers = ["ytInitialData", "var ytInitialData", "window[\"ytInitialData\"]"];
+  for (var m = 0; m < markers.length; m++) {
+    var markerIndex = html.indexOf(markers[m]);
+    if (markerIndex < 0) continue;
+    var start = html.indexOf("{", markerIndex + markers[m].length);
+    if (start < 0) continue;
+    var depth = 0, inString = false, escaped = false;
+    for (var i = start; i < html.length; i++) {
+      var ch = html.charAt(i);
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          try { return JSON.parse(html.slice(start, i + 1)); } catch (_) { break; }
+        }
+      }
     }
   }
-  throw new Error("频道初始化数据不完整。");
+  return null;
+}
+
+function ytmPlaylistTitle(item) {
+  var title = ytmText(item && item.title);
+  if (title) return title;
+  var model = item && item.metadata && item.metadata.lockupMetadataViewModel;
+  if (model && model.title) {
+    if (model.title.content) return model.title.content;
+    title = ytmText(model.title);
+    if (title) return title;
+  }
+  var overlay = item && item.overlay && item.overlay.musicItemThumbnailOverlayRenderer;
+  if (overlay && overlay.content && overlay.content.musicPlayButtonRenderer) {
+    var text = ytmFirst(overlay, function (x) { return x && x.text; });
+    if (text) return ytmText(text);
+  }
+  return "";
+}
+
+function ytmPlaylistId(item) {
+  if (!item) return "";
+  if (item.playlistId) return item.playlistId;
+  if (item.contentId && /^(PL|VL|OLAK5uy_|RD)/.test(item.contentId)) return item.contentId;
+  var endpoint = item.navigationEndpoint || {};
+  var watch = endpoint.watchEndpoint || {};
+  if (watch.playlistId) return watch.playlistId;
+  var browse = endpoint.browseEndpoint || {};
+  if (browse.browseId && /^(VL|PL|OLAK5uy_|RD)/.test(browse.browseId)) return browse.browseId;
+  var nested = item.renderer && (item.renderer.gridPlaylistRenderer || item.renderer.playlistRenderer);
+  if (nested) return ytmPlaylistId(nested);
+  return "";
 }
 
 async function ytmChannelPlaylists() {
-  var response = await $fetch.get("https://www.youtube.com/@cjjackhu/playlists", {
-    headers: {
-      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
-      "Accept-Language": "en-US,en;q=0.9"
-    }
-  });
-  var html = ytmResponseText(response);
-  if (!html) throw new Error("无法读取 @cjjackhu 的公开播放列表页面。");
-  var data = ytmParseInitialData(html);
-  var renderers = ytmWalk(data, function (x) {
-    return x && (x.gridPlaylistRenderer || x.playlistRenderer);
-  }, []);
-  var list = [];
+  var urls = [
+    "https://www.youtube.com/@cjjackhu/playlists",
+    "https://music.youtube.com/@cjjackhu"
+  ];
+  var lastError = "";
+  var all = [];
   var seen = {};
-  renderers.forEach(function (wrapper) {
-    var item = wrapper.gridPlaylistRenderer || wrapper.playlistRenderer;
-    var playlistId = item && item.playlistId;
-    var title = item && ytmText(item.title);
-    if (!playlistId || !title || seen[playlistId]) return;
-    seen[playlistId] = true;
-    var thumb = "";
-    if (item.thumbnail && Array.isArray(item.thumbnail.thumbnails) && item.thumbnail.thumbnails.length) {
-      thumb = item.thumbnail.thumbnails[item.thumbnail.thumbnails.length - 1].url || "";
+  for (var u = 0; u < urls.length; u++) {
+    try {
+      var response = await $fetch.get(urls[u], {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+          "Accept-Language": "en-US,en;q=0.9"
+        }
+      });
+      var html = ytmResponseText(response);
+      var status = Number(response && (response.statusCode || response.status) || 0);
+      if (!html || (status && (status < 200 || status >= 300))) {
+        lastError = "频道页面请求失败 HTTP " + (status || "未知");
+        continue;
+      }
+      var data = ytmParseInitialData(html);
+      if (!data) {
+        lastError = "频道页面没有可解析的初始化数据";
+        continue;
+      }
+      var candidates = ytmWalk(data, function (x) {
+        return x && typeof x === "object" && (
+          x.playlistId || x.contentId || x.gridPlaylistRenderer || x.playlistRenderer
+        );
+      }, []);
+      candidates.forEach(function (wrapper) {
+        var item = wrapper.gridPlaylistRenderer || wrapper.playlistRenderer || wrapper;
+        var playlistId = ytmPlaylistId(item);
+        var title = ytmPlaylistTitle(item);
+        if (!playlistId || !title || seen[playlistId]) return;
+        seen[playlistId] = true;
+        var cover = ytmThumbnail(item);
+        var count = ytmText(item.videoCountText || item.videoCountShortText);
+        all.push({
+          id: playlistId.indexOf("VL") === 0 ? playlistId : "VL" + playlistId,
+          name: title,
+          title: title,
+          cover: cover,
+          desc: count ? count + " · CJ Jack Hu" : "CJ Jack Hu · YouTube 公开播放列表",
+          ext: { browseId: playlistId.indexOf("VL") === 0 ? playlistId : "VL" + playlistId, kind: "playlist", owner: "cjjackhu" }
+        });
+      });
+      if (all.length) break;
+      lastError = "已读取页面，但当前页面布局中没有识别到播放列表项目";
+    } catch (error) {
+      lastError = String(error && error.message || error).slice(0, 140);
     }
-    var count = ytmText(item.videoCountText || item.videoCountShortText);
-    list.push({
-      id: playlistId.indexOf("VL") === 0 ? playlistId : "VL" + playlistId,
-      name: title,
-      title: title,
-      cover: thumb,
-      desc: count ? count + " · YouTube Music" : "YouTube Music · @cjjackhu",
-      ext: { browseId: playlistId.indexOf("VL") === 0 ? playlistId : "VL" + playlistId, kind: "playlist" }
-    });
-  });
-  if (!list.length) throw new Error("频道页面已读取，但没有识别到公开播放列表；可能频道尚未公开播放列表或 YouTube 页面结构已变化。");
-  return list;
+  }
+  if (!all.length) {
+    throw new Error("CJ Jack Hu 公开播放列表解析失败：" + (lastError || "没有找到可见播放列表项目") +
+      "。已尝试 YouTube 与 YouTube Music 两个公开页面。");
+  }
+  return all;
 }
 
 async function getConfig() {
