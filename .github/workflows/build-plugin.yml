@@ -2,7 +2,7 @@ name: Build AlohaPlugin (iOS)
 
 on:
   push:
-    branches: [ feature/music-plugin-port ]
+    branches: [ feature/music-plugin-port, feature/music-source-20261210 ]
     paths:
       - ".github/workflows/**"
       - "project.yml"
