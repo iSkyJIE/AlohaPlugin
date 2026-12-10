@@ -1,0 +1,14 @@
+{
+  "sites": [
+    {
+      "key": "youtube-vod-v18",
+      "name": "YouTube 点播（分页状态存储修复版）",
+      "type": 3,
+      "api": "./YouTubeVOD_20261209_18.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 0,
+      "ext": ""
+    }
+  ]
+}
