@@ -35,7 +35,7 @@ The dedicated music UI owns recommendations, search, track/artist/album/playlist
 
 ## Implementation note
 
-The current music-port scaffold contains QQ/NetEase/Migu/Kuwo catalogs and a configurable `tvbox-music.json` resolver, but no first-class YouTube catalog is wired into `MusicSearchModel` yet. This is an implementation task, not an already completed capability. Device validation must be reported separately from static or fixture tests.
+The first implementation is now present on `feature/music-source-20261210`: `YouTubeMusicCatalog` is registered first in `MusicSearchModel.defaultCatalogs`, ordinary YouTube WEB search results are adapted into `MusicTrack`, public playlist search results become `MusicCollection`, and playlist browsing follows YouTube continuation tokens up to the existing `MusicCollections.trackLimit`. Playback resolution attempts the YouTube VISIONOS player first and selects direct AAC `audio/mp4` adaptive formats only, then uses existing supplementary subscription routes only when a merged track has another catalog ID. This is code integration, not yet a claim of a successful build or device playback; report CI and physical-device validation separately.
 
 
 ## Integration boundary confirmed during code audit
@@ -67,3 +67,12 @@ No live-network or physical-device validation is implied by this design note.
 ## User clarification — discovery source
 
 The user explicitly chose ordinary **YouTube** search only. Do not use YouTube Music-specific search/browse endpoints, FEmusic payloads, or YouTube Music-only catalog APIs. The product remains a music player, but discovery comes from ordinary YouTube results. Reuse the VOD plugin's proven YouTube search/browse and player request behavior, adapting video and playlist results into music tracks and collections.
+
+
+## First implementation boundary
+
+- Search and playlist discovery use ordinary YouTube WEB InnerTube (`search` and `browse`) only.
+- The search parser accepts the standard video renderers and playlist renderers/lockups. It does not send YouTube Music-only payloads.
+- Search and playlist continuation tokens are retained by the catalog session for subsequent page requests.
+- Audio playback uses the previously tested VISIONOS player request profile (client name 101, version 1.02, visitorData) and filters to direct AAC audio/mp4 adaptive formats compatible with the iOS AVPlayer path. No video+audio format or WebM/Opus stream is selected.
+- Live-network and physical-device checks remain outstanding until explicitly completed.
